@@ -250,7 +250,7 @@ fn switch_along(chain: &[&str]) -> (NormalizedConfig, NormalizedConfig) {
 /// skills, agents and MCP, then back to the first one, changes nothing.
 #[test]
 fn test_switching_around_and_back_changes_nothing() {
-    let (start, end) = switch_along(&["claude", "cursor", "copilot", "kiro", "claude"]);
+    let (start, end) = switch_along(&["claude", "grok", "copilot", "kiro", "claude"]);
     let problems = compare(&start, &end, all_adapters()[0].as_ref());
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     assert_eq!(end.rules.len(), start.rules.len());
@@ -266,7 +266,7 @@ fn test_switching_around_and_back_changes_nothing() {
 fn test_switching_through_every_tool_keeps_text_and_skills() {
     let chain = [
         "claude", "gemini", "opencode", "codex", "zed", "deepseek", "vibe", "kilo", "zoocode",
-        "devin", "copilot", "kiro", "cursor", "claude",
+        "devin", "copilot", "kiro", "grok", "claude",
     ];
     let (start, end) = switch_along(&chain);
     let text_and_skills = |c: &NormalizedConfig| NormalizedConfig {

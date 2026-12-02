@@ -6,7 +6,7 @@ trigger: always_on
 
 ## Project overview
 
-conforme is a Rust CLI that synchronizes AI coding agent configurations across 14 tools, and switches a project from one tool to another (`migrate`). It reads config from a source tool (Claude Code, Cursor, etc.) or AGENTS.md, and propagates to all other tool-specific config files.
+conforme is a Rust CLI that synchronizes AI coding agent configurations across 14 tools, and switches a project from one tool to another (`migrate`). It reads config from a source tool (Claude Code, Grok Build, etc.) or AGENTS.md, and propagates to all other tool-specific config files.
 
 ## Build & test
 
@@ -102,14 +102,19 @@ see `docs/plugins.md`.
 ### Adapter categories
 
 **Per-rule adapters** (have frontmatter or per-file rules):
-- Claude, Cursor, Devin, Copilot, Kiro, Zoo Code, Antigravity
+- Claude, Grok Build, Devin, Copilot, Kiro, Zoo Code, Antigravity
+
+Grok Build is Cursor renamed (2026-11-30); its tool id is `grok` (`cursor` is a
+renamed id, an error since 6.0.0). Its Agents Window still reads `.cursor/`
+(`.cursor/rules/*.mdc`, `.cursor/mcp.json`, `.cursor/skills/`, `.cursor/agents/`),
+so conforme keeps writing there; Grok Build docs live on docs.grok.com.
 
 **Single-file adapters** (merge all content into one file):
 - Codex, OpenCode, Gemini, Zed, DeepSeek Harness, Mistral Vibe, Kilo Code
 
 ### Adapter mapping
 
-| Activation | Claude | Cursor | Devin | Copilot | Kiro |
+| Activation | Claude | Grok Build | Devin | Copilot | Kiro |
 |---|---|---|---|---|---|
 | Always | in CLAUDE.md | `alwaysApply: true` | `trigger: always_on` | in main file | `inclusion: always` |
 | GlobMatch | `paths: [globs]` | `globs:` | `trigger: glob` | `applyTo:` | `inclusion: fileMatch` |
@@ -121,7 +126,7 @@ see `docs/plugins.md`.
 | Tool | JSON key | Notes |
 |---|---|---|
 | Claude, Kiro | `mcpServers` (`.mcp.json`, `.kiro/settings/mcp.json`) | `type: stdio/http/sse` (Kiro: SSE has no `type`); merged (keeps `oauth`, Kiro `autoApprove`/`disabledTools`, Claude `type: "sdk"` entries) |
-| Cursor | `mcpServers` (`.cursor/mcp.json`) | `type: stdio` locally, no `type` on remote entries (SSE: `type: "sse"`); `${env:VAR}`; merged |
+| Grok Build | `mcpServers` (`.cursor/mcp.json`) | `type: stdio` locally, no `type` on remote entries (SSE: `type: "sse"`); `${env:VAR}`; merged |
 | Zoo Code | `mcpServers` (inside `.roo/mcp.json`) | HTTP uses `type: streamable-http` (not `http`), SSE `type: "sse"`, no `env` on remote servers; merged (keeps Zoo's `alwaysAllow`/`disabledTools`) |
 | Copilot | `servers` (inside `.vscode/mcp.json`) + `mcpServers` (inside `.github/mcp.json`) | VS Code reads the first (`env` on stdio, `headers` on HTTP; keeps `inputs`/`sandbox`), Copilot CLI only the second (Claude Code shape); both merged, SSE as `type: "sse"` in both. The cloud agent reads no file: its servers are in the repository settings |
 | Devin | `mcpServers` (inside `.devin/mcp_config.json`) | No type field; remote `url` + `transport: http` (SSE: `transport: "sse"`); `${env:VAR}`; merged |
@@ -136,7 +141,7 @@ see `docs/plugins.md`.
 
 ### Rules-directory discovery
 
-Claude Code, Cursor and Zoo Code all scan their rules directory **recursively**
+Claude Code, Grok Build and Zoo Code all scan their rules directory **recursively**
 (`.claude/rules/frontend/react.md`, `.cursor/rules/backend/rpc.mdc`, …).
 `adapters::collect_rule_files` implements that scan for all three, sorting by
 base name (case-insensitive, so Zoo's `00-`/`01-` prefixes keep their meaning)
@@ -170,9 +175,9 @@ file another detected tool generates nor anything in a directory a staying tool
 (the output or another detected tool) manages, and in the source's own
 directories deletes only files with conforme's suffix not protected by `keep`
 (Kiro `.json` agents, Zoo `.txt` rules survive), nested files only in a
-directory the tool reads recursively (`ManagedDir::recursive`: Claude, Cursor,
+directory the tool reads recursively (`ManagedDir::recursive`: Claude, Grok Build,
 Devin and Zoo rules, Copilot instructions and agents, Claude/Codex/OpenCode/Kilo
-agents, Codex/Cursor/Kilo/OpenCode skills) and, in a skills directory, only files
+agents, Codex/Grok Build/Kilo/OpenCode skills) and, in a skills directory, only files
 of a skill folder (a direct child holding a `SKILL.md`, the first one met at
 any depth where the tool scans recursively; not a skill nested in it), never
 top-level files. It also keeps a skill folder that
@@ -192,7 +197,7 @@ the tool's managed directories, only paths that exist and are used: Claude Code
 `AGENTS.md` plus `.agents/skills` when `.vibe/skills` has none, DeepSeek the first of `AGENTS.md` /
 `CLAUDE.md` plus `.agents/skills` when `.dsh/skills` has none, Kiro `.agents/skills`
 when `.kiro/skills` has none, Gemini CLI its
-existing context files, Devin `global_rules.md` and `.windsurfrules`, Cursor `.cursorrules`, Antigravity CLI the first of `AGENTS.md` / `GEMINI.md`, Zoo Code
+existing context files, Devin `global_rules.md` and `.windsurfrules`, Grok Build `.cursorrules`, Antigravity CLI the first of `AGENTS.md` / `GEMINI.md`, Zoo Code
 `.roorules`. With that tool as the source no target writes them
 (`sync::target_files` / `write_target`), `remove`/`migrate` never delete them,
 `gitignore install` never ignores them, and `target_config` treats a fallback
@@ -226,12 +231,12 @@ does not change that); for Gemini CLI when `.gemini/settings.json`
 `context.fileName` names `AGENTS.md`. Such a tool reads it with the AGENTS.md
 convention, and when it is the source `AGENTS.md` is never regenerated nor
 gitignored, and `conforme add` refuses to append to an `AGENTS.md` a tool
-source regenerates. Renamed tool ids (`windsurf` → `devin`) are an error
+source regenerates. Renamed tool ids (`windsurf` → `devin`, `cursor` → `grok`) are an error
 wherever an id is accepted.
 
 In a tool that has its own off switch (`disabled: true` for Kiro, Zoo, Devin, Antigravity and OpenCode
 `mcp.servers`; `enabled: false` for Zed and Kilo; Codex `enabled = false`; Vibe `disabled = true`), a
-disabled server is not read from a source and the tool's own disabled server is kept; Claude Code, Cursor,
+disabled server is not read from a source and the tool's own disabled server is kept; Claude Code, Grok Build,
 Copilot and Gemini keep their toggles outside the file. Every other server the source does not define is
 dropped from every target, Codex and Vibe included. conforme targets OpenCode 2 only: it reads and writes the native
 `mcp.servers` and `agents`; OpenCode 1's `mcp.<name>` and `agent` entries are the user's, never read nor touched.

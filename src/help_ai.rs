@@ -33,8 +33,8 @@ pub fn print_help_ai() {
         ],
     );
     print_tool(
-        "Cursor",
-        "cursor",
+        "Grok Build",
+        "grok",
         ".cursor/rules/*.mdc",
         &[
             "Frontmatter: alwaysApply (bool), globs (string; a list is also read), description (string)",
@@ -222,7 +222,7 @@ pub fn print_help_ai() {
     println!(
         "  {:<16} {:<20} {:<22} {:<20} {:<18}",
         "Mode".underline(),
-        "Cursor".underline(),
+        "Grok Build".underline(),
         "Devin".underline(),
         "Copilot".underline(),
         "Kiro".underline()

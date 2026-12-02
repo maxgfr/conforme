@@ -282,7 +282,7 @@ pub(crate) const UNBOUNDED_SKILL_DEPTH: usize = 16;
 
 /// Read skills from every `SKILL.md` folder under `skills_dir`, up to
 /// `max_depth` levels below it, for the tools that search their skills root
-/// recursively (Codex: 6 levels, Cursor and OpenCode: unbounded). A
+/// recursively (Codex: 6 levels, Grok Build and OpenCode: unbounded). A
 /// folder holding a `SKILL.md` is one skill; its sub-folders are not
 /// searched. A skill nested deeper than one level is written back flat.
 pub(crate) fn read_skills_recursive(
@@ -615,7 +615,7 @@ pub const DEVIN_SKILLS: SkillShape = SkillShape {
     manual: ManualInvocation::UserTrigger,
     ..shape(".devin/skills")
 };
-/// Cursor `.cursor/skills/`.
+/// Grok Build `.cursor/skills/`.
 pub const CURSOR_SKILLS: SkillShape = shape(".cursor/skills");
 /// Mistral Vibe `.vibe/skills/`: a kebab-case `name` and a `description`
 /// required, `disable-model-invocation: true` keeps a skill out of automatic
@@ -1061,8 +1061,8 @@ pub fn generate_claude_agents_in(
     Ok(files)
 }
 
-/// Generate Cursor agent files in `.cursor/agents/<name>.md`.
-/// Cursor subagents use `.md` (not `.mdc`) and support only `name`, `description`,
+/// Generate Grok Build agent files in `.cursor/agents/<name>.md`.
+/// Grok Build subagents use `.md` (not `.mdc`) and support only `name`, `description`,
 /// `model`, `readonly`, `is_background`. The `tools` field is not recognized;
 /// tool access is inherited from the parent agent.
 pub fn generate_cursor_agents(
@@ -1075,7 +1075,7 @@ pub fn generate_cursor_agents(
     for agent in agents {
         let filename = format!("{}.md", sanitize_name(&agent.name));
         let mut fields = BTreeMap::new();
-        // Cursor subagent names use lowercase letters and hyphens.
+        // Grok Build subagent names use lowercase letters and hyphens.
         fields.insert(
             "name".to_string(),
             serde_norway::Value::String(sanitize_name(&agent.name)),
@@ -1635,7 +1635,7 @@ pub(crate) fn antigravity_model(model: &str) -> Option<String> {
     matches!(model, "inherit" | "flash" | "pro").then(|| model.to_string())
 }
 
-/// The `model` to write for a Cursor subagent: `inherit` or a model id;
+/// The `model` to write for a Grok Build subagent: `inherit` or a model id;
 /// another host's alias is left out.
 pub(crate) fn cursor_model(model: Option<&str>) -> Option<&str> {
     model.filter(|m| !is_foreign_model_alias(m))
@@ -1801,7 +1801,7 @@ mod tests {
 
     #[test]
     fn test_cursor_agent_name_is_sanitized() {
-        // Cursor subagent names use lowercase letters and hyphens.
+        // Grok Build subagent names use lowercase letters and hyphens.
         let agents = vec![NormalizedAgent {
             name: "Code Reviewer".to_string(),
             description: "Review".to_string(),
@@ -1903,7 +1903,7 @@ mod tests {
     #[test]
     fn test_foreign_model_aliases_are_left_out() {
         // A Claude alias or an OpenCode `provider/model` id means nothing to
-        // Kiro (whose V3 requests then fail), Copilot or Cursor.
+        // Kiro (whose V3 requests then fail), Copilot or Grok Build.
         for m in ["sonnet", "opus", "flash", "anthropic/claude-sonnet-4-5"] {
             assert_eq!(kiro_model(Some(m)), None, "{m}");
             assert_eq!(copilot_model(Some(m)), None, "{m}");

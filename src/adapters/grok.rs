@@ -8,33 +8,33 @@ use crate::config::{
 };
 use crate::frontmatter;
 
-pub struct CursorAdapter;
+pub struct GrokAdapter;
 
-impl AiToolAdapter for CursorAdapter {
+impl AiToolAdapter for GrokAdapter {
     /// What its variable syntax cannot carry (see [`crate::mcp::env_ref_losses`]).
     fn tool_warnings(&self, _project_root: &Path, config: &NormalizedConfig) -> Vec<String> {
         crate::mcp::env_ref_losses(
             &config.mcp_servers,
             crate::mcp::EnvRefStyle::EnvColon,
             true,
-            "Cursor",
+            "Grok Build",
         )
     }
 
     fn name(&self) -> &str {
-        "Cursor"
+        "Grok Build"
     }
 
     fn id(&self) -> &str {
-        "cursor"
+        "grok"
     }
 
     fn detect(&self, project_root: &Path) -> bool {
         project_root.join(".cursor").is_dir() || project_root.join(".cursorrules").exists()
     }
 
-    /// Cursor loads Claude Code's hooks itself ("Include Third-Party Plugins, Skills,
-    /// and Other Configs", on by default: https://cursor.com/docs/reference/third-party-hooks).
+    /// Grok Build loads Claude Code's hooks itself ("Include Third-Party Plugins, Skills,
+    /// and Other Configs", on by default: https://docs.grok.com/build/agents-window/reference/third-party-hooks).
     fn holds_hooks(&self) -> Result<(), &'static str> {
         Err("it loads Claude Code's .claude/settings.json hooks itself; its own .cursor/hooks.json is not written")
     }
@@ -70,7 +70,7 @@ impl AiToolAdapter for CursorAdapter {
         let mut rules = Vec::new();
 
         let rules_dir = project_root.join(".cursor").join("rules");
-        // Cursor documents that `.cursor/rules/` may be organised in
+        // Grok Build documents that `.cursor/rules/` may be organised in
         // subdirectories, so the scan has to recurse.
         for path in crate::adapters::collect_rule_files(&rules_dir, "mdc")? {
             let (fields, body) = frontmatter::read(&path)?;
@@ -93,7 +93,7 @@ impl AiToolAdapter for CursorAdapter {
             }
         }
 
-        // Cursor still loads the legacy root `.cursorrules` as an
+        // Grok Build still loads the legacy root `.cursorrules` as an
         // always-applied rule next to `.cursor/rules/`.
         let cursorrules = project_root.join(".cursorrules");
         if cursorrules.is_file() {
@@ -107,7 +107,7 @@ impl AiToolAdapter for CursorAdapter {
             }
         }
 
-        // Read agents from .cursor/agents/*.md (Cursor subagents use .md, not
+        // Read agents from .cursor/agents/*.md (Grok Build subagents use .md, not
         // .mdc), top level only.
         let agents = crate::skills::read_agents_from_dir(
             &project_root.join(".cursor").join("agents"),
@@ -122,7 +122,7 @@ impl AiToolAdapter for CursorAdapter {
             mcp_servers = crate::mcp::CURSOR_SHAPE.read_file(&mcp_content)?;
         }
 
-        // Read skills from .cursor/skills/**/SKILL.md (Cursor walks the
+        // Read skills from .cursor/skills/**/SKILL.md (Grok Build walks the
         // skills root recursively).
         let skills = crate::skills::read_skills_recursive(
             &project_root.join(".cursor").join("skills"),
@@ -173,7 +173,7 @@ impl AiToolAdapter for CursorAdapter {
             )?);
         }
 
-        // Generate agents as .cursor/agents/<name>.md (Cursor subagents use .md, not .mdc)
+        // Generate agents as .cursor/agents/<name>.md (Grok Build subagents use .md, not .mdc)
         if !config.agents.is_empty() {
             files.extend(crate::skills::generate_cursor_agents(
                 project_root,
@@ -239,7 +239,7 @@ fn build_cursor_fields(rule: &NormalizedRule) -> BTreeMap<String, serde_norway::
             fields.insert("alwaysApply".to_string(), serde_norway::Value::Bool(false));
         }
         ActivationMode::AgentDecision { description } => {
-            // Without a description Cursor would read the rule as Manual.
+            // Without a description Grok Build would read the rule as Manual.
             fields.insert(
                 "description".to_string(),
                 serde_norway::Value::String(crate::skills::description_or_name(
@@ -280,11 +280,11 @@ mod tests {
         .unwrap();
         std::fs::write(tmp.path().join(".cursorrules"), "Legacy.\n").unwrap();
         assert_eq!(
-            CursorAdapter.read(tmp.path()).unwrap().instructions,
+            GrokAdapter.read(tmp.path()).unwrap().instructions,
             "General.\n\nLegacy."
         );
         assert_eq!(
-            CursorAdapter.source_files(tmp.path()),
+            GrokAdapter.source_files(tmp.path()),
             vec![tmp.path().join(".cursorrules")]
         );
     }
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn test_generate_instructions_only() {
-        let adapter = CursorAdapter;
+        let adapter = GrokAdapter;
         let config = NormalizedConfig {
             instructions: "Be helpful.".to_string(),
             rules: vec![],
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn test_generate_always_rule() {
-        let adapter = CursorAdapter;
+        let adapter = GrokAdapter;
         let config = NormalizedConfig {
             instructions: "".to_string(),
             rules: vec![NormalizedRule {
@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn test_generate_glob_rule() {
-        let adapter = CursorAdapter;
+        let adapter = GrokAdapter;
         let config = test_config();
         let root = Path::new("/tmp/test");
         let files = adapter.generate(root, &config).unwrap();
@@ -398,7 +398,7 @@ mod tests {
 
     #[test]
     fn test_generate_agent_decision_rule() {
-        let adapter = CursorAdapter;
+        let adapter = GrokAdapter;
         let config = test_config();
         let root = Path::new("/tmp/test");
         let files = adapter.generate(root, &config).unwrap();
@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn test_generate_manual_rule() {
-        let adapter = CursorAdapter;
+        let adapter = GrokAdapter;
         let config = test_config();
         let root = Path::new("/tmp/test");
         let files = adapter.generate(root, &config).unwrap();
@@ -433,7 +433,7 @@ mod tests {
     #[test]
     fn test_generate_with_skills() {
         use crate::config::NormalizedSkill;
-        let adapter = CursorAdapter;
+        let adapter = GrokAdapter;
         let config = NormalizedConfig {
             instructions: "".to_string(),
             rules: vec![],
@@ -469,7 +469,7 @@ mod tests {
 
     #[test]
     fn test_generate_with_agents() {
-        let adapter = CursorAdapter;
+        let adapter = GrokAdapter;
         let config = NormalizedConfig {
             instructions: "".to_string(),
             rules: vec![],
@@ -503,14 +503,14 @@ mod tests {
         assert!(agent_file.1.contains("name: reviewer"));
         assert!(agent_file.1.contains("description: Code review"));
         assert!(agent_file.1.contains("model: gpt-4o"));
-        // Cursor subagents do not use a `tools` frontmatter field
+        // Grok Build subagents do not use a `tools` frontmatter field
         assert!(!agent_file.1.contains("tools:"));
         assert!(agent_file.1.contains("Review code."));
     }
 
     #[test]
     fn test_generate_with_mcp() {
-        let adapter = CursorAdapter;
+        let adapter = GrokAdapter;
         let config = NormalizedConfig {
             instructions: "".to_string(),
             rules: vec![],
@@ -545,7 +545,7 @@ mod tests {
 
     #[test]
     fn test_generate_empty_config() {
-        let adapter = CursorAdapter;
+        let adapter = GrokAdapter;
         let config = NormalizedConfig {
             instructions: "".to_string(),
             rules: vec![],

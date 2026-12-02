@@ -226,7 +226,7 @@ pub fn validate(config: &NormalizedConfig, verbose: bool) -> bool {
         rule_file_name,
         &mut errors,
     );
-    // Cursor, Devin and Kiro write the instructions as a `general` rule file:
+    // Grok Build, Devin and Kiro write the instructions as a `general` rule file:
     // a rule of that name would overwrite them on every sync.
     if !config.instructions.trim().is_empty() {
         for rule in config

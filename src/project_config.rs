@@ -6,7 +6,7 @@ use std::path::Path;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectConfig {
-    /// Source tool ID (e.g., "claude", "cursor"). If unset, falls back to AGENTS.md.
+    /// Source tool ID (e.g., "claude", "grok"). If unset, falls back to AGENTS.md.
     pub source: Option<String>,
     /// Only sync to these tools (overridden by CLI --only).
     pub only: Option<Vec<String>>,
@@ -46,7 +46,8 @@ impl Default for ProjectConfig {
 /// `.conformerc.toml` or on the command line is an error rather than an
 /// unknown name to skip: an ignored `exclude = ["windsurf"]` would sync, and
 /// clean, the very tool the user meant to leave alone.
-const RENAMED_IDS: &[(&str, &str, &str)] = &[("windsurf", "devin", "4.0.0")];
+const RENAMED_IDS: &[(&str, &str, &str)] =
+    &[("windsurf", "devin", "4.0.0"), ("cursor", "grok", "6.0.0")];
 
 /// Refuse a renamed tool id.
 pub fn check_renamed_ids<'a>(ids: impl IntoIterator<Item = &'a str>) -> Result<()> {
@@ -131,7 +132,7 @@ mod tests {
         std::fs::write(
             dir.path().join(".conformerc.toml"),
             r#"
-source = "cursor"
+source = "grok"
 only = ["claude", "copilot"]
 exclude = ["zed"]
 generate_agents_md = false
@@ -140,7 +141,7 @@ clean = false
         )
         .unwrap();
         let config = ProjectConfig::load(dir.path()).unwrap();
-        assert_eq!(config.source.as_deref(), Some("cursor"));
+        assert_eq!(config.source.as_deref(), Some("grok"));
         assert_eq!(config.only, Some(vec!["claude".into(), "copilot".into()]));
         assert_eq!(config.exclude, Some(vec!["zed".into()]));
         assert!(!config.generate_agents_md);
@@ -168,6 +169,7 @@ clean = false
         for (text, needle) in [
             ("only = [\"cursr\"]\n", "cursr"),
             ("exclude = [\"windsurf\"]\n", "renamed"),
+            ("source = \"cursor\"\n", "renamed `grok`"),
             ("source = \"nope\"\n", "nope"),
         ] {
             std::fs::write(dir.path().join(".conformerc.toml"), text).unwrap();

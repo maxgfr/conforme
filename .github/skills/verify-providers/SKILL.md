@@ -63,7 +63,7 @@ python3 .claude/skills/verify-providers/scripts/provider_versions.py .
 It fetches each tool's latest version (npm, PyPI, GitHub releases, VS Code's
 update API) and prints one row per provider doc: CURRENT when the version is
 already in its `Last verified online` line, STALE when the tool shipped since,
-MANUAL with the changelog to read for a tool no registry publishes (Cursor,
+MANUAL with the changelog to read for a tool no registry publishes (Grok Build,
 Devin, Kiro), ERROR when a fetch failed (a registry or repository moved: find
 the new one and update `PROVIDERS` in the script). A new adapter needs an
 entry there too. Every STALE and MANUAL row is a changelog to read below;
@@ -228,7 +228,7 @@ skill, a nested skill, a long description and a plugin bundle, sync it to
 every tool, run the script with `--source <its skills dir>`, and repeat after
 editing a skill body, deleting a bundled file, deleting a whole skill, editing
 a plugin's skill and deleting the plugin. A nested skill (`group/<name>/SKILL.md`) needs a source that loads
-one (Codex's `.agents/skills`, Cursor, OpenCode, Kilo) and `--nested`; Claude
+one (Codex's `.agents/skills`, Grok Build, OpenCode, Kilo) and `--nested`; Claude
 Code documents only top-level skill folders, and conforme reads only those.
 
 Done when: the script exits 0 on the repository and on the fixture after
@@ -371,7 +371,7 @@ the versions step 2 found (a MANUAL one with the version its changelog gave):
 
 ```bash
 python3 .claude/skills/verify-providers/scripts/provider_versions.py . --stamp all
-python3 .claude/skills/verify-providers/scripts/provider_versions.py . --stamp cursor --against "Cursor 3.29.15 and Cursor CLI 2026.11.11"
+python3 .claude/skills/verify-providers/scripts/provider_versions.py . --stamp grok --against "Grok Build 3.32.25 and Cursor CLI 2026.12.02"
 python3 .claude/skills/verify-providers/scripts/provider_versions.py .   # every row CURRENT or MANUAL
 ```
 

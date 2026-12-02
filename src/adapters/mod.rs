@@ -2,10 +2,10 @@ pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod copilot;
-pub mod cursor;
 pub mod deepseek;
 pub mod devin;
 pub mod gemini;
+pub mod grok;
 pub mod kilo;
 pub mod kiro;
 pub mod opencode;
@@ -220,8 +220,8 @@ pub struct ManagedDir {
     /// user's, not an orphan (a README beside Claude Code agents, a Gemini
     /// `_draft.md` agent).
     pub keep: Option<fn(&Path) -> bool>,
-    /// The tool reads this directory recursively (Claude Code, Cursor and
-    /// Zoo Code rules, Codex and Cursor skills, …), so `migrate` moves and
+    /// The tool reads this directory recursively (Claude Code, Grok Build and
+    /// Zoo Code rules, Codex and Grok Build skills, …), so `migrate` moves and
     /// deletes nested files and skill folders too. Otherwise only its top
     /// level is the tool's: a file in a subfolder, or a skill folder below
     /// the first level, was never read, and `migrate` leaves it in place.
@@ -513,7 +513,7 @@ fn clean_superseded_skills(
 pub fn all_adapters() -> Vec<Box<dyn AiToolAdapter>> {
     vec![
         Box::new(claude::ClaudeAdapter),
-        Box::new(cursor::CursorAdapter),
+        Box::new(grok::GrokAdapter),
         Box::new(devin::DevinAdapter),
         Box::new(copilot::CopilotAdapter),
         Box::new(codex::CodexAdapter),
@@ -630,7 +630,7 @@ pub fn write_if_changed_atomic(path: &Path, content: &str, report: &mut WriteRep
 /// Collect rule files with the given extension from `dir`, recursing into
 /// subdirectories.
 ///
-/// Claude Code, Cursor and Zoo Code all document that their rules directory is
+/// Claude Code, Grok Build and Zoo Code all document that their rules directory is
 /// scanned recursively, so a project may organise rules under `frontend/`,
 /// `backend/`, … Reading only the top level silently dropped those rules when
 /// such a tool was used as the sync source.

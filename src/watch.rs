@@ -247,7 +247,7 @@ pub(crate) fn source_locations(id: &str) -> &'static [&'static str] {
             ".claude/settings.json",
             ".mcp.json",
         ],
-        "cursor" => &[
+        "grok" => &[
             ".cursor/rules",
             ".cursor/skills",
             ".cursor/agents",
@@ -455,7 +455,7 @@ mod tests {
             ("opencode", ".opencode/opencode.json"),
             ("kilo", ".kilo/rules"),
             ("kilo", "opencode.json"),
-            ("cursor", ".cursorrules"),
+            ("grok", ".cursorrules"),
             ("kilo", ".kilo/opencode.jsonc"),
             ("copilot", ".github/mcp.json"),
         ] {

@@ -158,7 +158,7 @@ and the matcher use Claude Code's names.
 | Codex | `.codex/hooks.json`, Claude Code's shape ([hooks](https://learn.chatgpt.com/docs/hooks)) | the `hooks` key; Codex runs a project hook once it is trusted and approved (`/hooks`); a hook on an event Codex lacks (`Notification`, `PostToolUseFailure`, `PermissionDenied`: `HookEventsToml` in `codex-rs/protocol/src/hooks.rs` ignores such a key silently) is left out with a warning |
 | Antigravity CLI | `.agents/hooks.json` ([hooks](https://antigravity.google/docs/hooks/)) | the `conforme` group only; `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop`, tool names as `agy plugin validate` gives them |
 | Mistral Vibe | `.vibe/hooks.toml` ([hooks](https://docs.mistral.ai/vibe/code/cli/hooks)) | the hooks named `conforme-…`; `pre_tool`, `post_tool`, `post_agent`, the three Vibe's own Claude Code importer maps, and `session_start`, `session_end` (a session hook with a matcher left out with a warning: Vibe matches its own sources and reasons); tool names in Vibe's; checked with Vibe 3.1.2's `load_hooks_file` |
-| Cursor, Devin | not written | both load Claude Code's `.claude/settings.json` hooks themselves ([Cursor](https://cursor.com/docs/reference/third-party-hooks), [Devin](https://docs.devin.ai/cli/extensibility/hooks/overview)) |
+| Grok Build, Devin | not written | both load Claude Code's `.claude/settings.json` hooks themselves ([Grok Build](https://docs.grok.com/build/agents-window/reference/third-party-hooks), [Devin](https://docs.devin.ai/cli/extensibility/hooks/overview)) |
 | every other tool | not written | `sync` names the hooks it does not get (Gemini CLI and Kiro have their own formats, not written yet; OpenCode and Kilo Code only run hooks from code plugins; Zed has only task hooks (`create_worktree` in `.zed/tasks.json`), no agent hooks; Zoo Code has none; DeepSeek Harness only opt-in experimental bridges that read a Claude Code or Codex hooks file you point them at) |
 
 A hook on an event or a tool a format lacks is left out with a warning, and
@@ -232,7 +232,7 @@ and a README. One `conforme sync` writes it as:
 | Claude Code (source) | `.claude/skills/conforme-dev/` (`.claude-plugin/plugin.json`, `skills/pre-push/`, `agents/docs-sync-reviewer.md`) |
 | Mistral Vibe | `.vibe/plugins/conforme-dev/` (`plugin.json`, `skills/pre-push/`, `ai.mistral.vibe/agents/docs-sync-reviewer.toml`, `README.md`) |
 | Codex | `.codex/plugins/conforme-dev/` (`plugin.json`, `skills/pre-push/`, `README.md`), listed in `.agents/plugins/marketplace.json` and enabled by `[plugins."conforme-dev@conforme"]` in `.codex/config.toml`; its subagent is `.codex/agents/docs-sync-reviewer.toml` |
-| Cursor, Copilot, Gemini CLI, Kiro, OpenCode, Kilo Code | the skill in their skills folder, the subagent in their agents folder |
+| Grok Build, Copilot, Gemini CLI, Kiro, OpenCode, Kilo Code | the skill in their skills folder, the subagent in their agents folder |
 | Devin, Zoo Code, Zed, DeepSeek Harness | the skill in their skills folder (they have no subagents) |
 
 CI's `conforme check` fails if any of these copies drifts from the bundle.
@@ -254,7 +254,7 @@ installed from a marketplace).
 | Codex | a folder listed in `.agents/plugins/marketplace.json`, enabled by `[plugins."<plugin>@<marketplace>"]` in a trusted `.codex/config.toml` ([plugins](https://developers.openai.com/plugins/build/plugins)) | `[plugins."<name>@<marketplace>"]` + `[marketplaces.<name>]` |
 | GitHub Copilot | a folder listed in a repository `marketplace.json` (root, `.plugin/`, `.github/plugin/` or `.claude-plugin/`) ([CLI plugins](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference)) | `.github/copilot/settings.json` `enabledPlugins` + `extraKnownMarketplaces`, also read from `.claude/settings.json` ([config directory](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference)) |
 | Devin | none: plugins are installed per user ([plugins](https://docs.devin.ai/cli/extensibility/plugins/overview)) | `.devin/config.json` `requiredPlugins` / `optionalPlugins` / `forbiddenPlugins`, naming plugin repositories, not `name@marketplace` |
-| Cursor | none: local plugins live in `~/.cursor/plugins/local/` ([plugins](https://cursor.com/docs/plugins)) | undocumented: Cursor CLI 2026.11.11's own code reads a `.cursor/settings.json` `plugins` map (`"<name>"` or `"<marketplace>/<name>"` → `{enabled, gitUrl?, gitRef?, gitPath?}`) and the plugins Claude Code's `.claude/settings.json` enables, but no Cursor page describes it, so conforme writes nothing there |
+| Grok Build | none: local plugins live in `~/.cursor/plugins/local/` ([plugins](https://docs.grok.com/build/agents-window/plugins)) | undocumented: Cursor CLI 2026.11.11's own code reads a `.cursor/settings.json` `plugins` map (`"<name>"` or `"<marketplace>/<name>"` → `{enabled, gitUrl?, gitRef?, gitPath?}`) and the plugins Claude Code's `.claude/settings.json` enables, but no Grok Build page describes it, so conforme writes nothing there |
 | Kiro | none: Powers live in `~/.kiro/powers/` ([configuration](https://kiro.dev/docs/configuration/)) | none |
 | Gemini CLI | none: extensions live in `~/.gemini/extensions/` ([extensions](https://github.com/google-gemini/gemini-cli/blob/main/docs/extensions/reference.md)) | none: workspace enablement is stored in `~/.gemini` |
 | OpenCode, Kilo Code | plugins are JavaScript/TypeScript modules ([OpenCode](https://opencode.ai/docs/plugins/), [Kilo](https://kilo.ai/docs/automate/extending/plugins)); conforme never reads nor writes them | the `plugins` / `plugin` array of their config, left untouched |
@@ -263,7 +263,7 @@ installed from a marketplace).
 
 The open [Agent Plugins](https://agent-plugins.org) 1.0 format
 ([spec](https://github.com/agentplugins/agent-plugins-spec/blob/main/spec/1.0.0.md)),
-loaded by Codex, Cursor, Copilot, Kiro, Devin and Vibe, defines a root
+loaded by Codex, Grok Build, Copilot, Kiro, Devin and Vibe, defines a root
 `plugin.json` (`$schema` and `name` required), `skills/<name>/SKILL.md` and an
 `mcp.json`; any other component lives in a vendor folder
 (`com.github.copilot/`, `ai.mistral.vibe/`).

@@ -1416,7 +1416,7 @@ pub fn run_init(project_root: &Path, force: bool, verbose: bool) -> Result<()> {
 # source = "claude"
 
 # Only sync to these tools (default: all detected)
-# only = ["cursor", "copilot", "devin"]
+# only = ["grok", "copilot", "devin"]
 
 # Exclude these tools from sync
 # exclude = ["zed", "kilo"]

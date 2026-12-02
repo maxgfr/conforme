@@ -34,7 +34,7 @@ fn split(content: &str) -> Option<(&str, &str)> {
 /// Parse YAML frontmatter from a Markdown file.
 /// Returns (frontmatter fields, body content).
 ///
-/// Tools accept frontmatter that is not strict YAML (Cursor's own
+/// Tools accept frontmatter that is not strict YAML (Grok Build's own
 /// `globs: **/*.ts`, `description: Use when: x`): when the block does not
 /// parse as YAML, each top-level `key: value` entry is read on its own, and a
 /// value that is not YAML is kept as a string.

@@ -402,7 +402,7 @@ pub fn yaml_globs(value: Option<&serde_norway::Value>) -> Vec<String> {
 }
 
 /// Expand `{a,b}` alternatives in a glob (`*.{ts,tsx}` → `*.ts`, `*.tsx`).
-/// Tools that store several globs in one comma-separated string (Cursor
+/// Tools that store several globs in one comma-separated string (Grok Build
 /// `globs`, Copilot `applyTo`, Devin `globs`) split it on every comma, so a
 /// brace group would be cut in half; expanding it keeps the same matches.
 pub fn expand_braces(pattern: &str) -> Vec<String> {

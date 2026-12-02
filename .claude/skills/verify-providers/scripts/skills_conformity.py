@@ -5,7 +5,7 @@ Usage: skills_conformity.py <project_root> [--source <skills dir>] [--nested]
 
 The source skills directory defaults to `.claude/skills`. `--nested` also reads
 the source's skills nested in folders without a `SKILL.md`
-(`group/<name>/SKILL.md`), for a source tool that loads them (Codex, Cursor,
+(`group/<name>/SKILL.md`), for a source tool that loads them (Codex, Grok Build,
 OpenCode, Kilo); every copy holds them flat. Every other directory
 holding `<name>/SKILL.md` folders (`.cursor/skills`, `.agents/skills`,
 `.gemini/skills`, ...) is a copy. For each source skill and each copy root:
@@ -126,7 +126,7 @@ def skills_in(root):
 
 def source_skills_in(root):
     """Like `skills_in`, also reading the skills nested in folders that hold no
-    `SKILL.md` (`group/<name>/SKILL.md`), as Codex, Cursor, OpenCode and Kilo do:
+    `SKILL.md` (`group/<name>/SKILL.md`), as Codex, Grok Build, OpenCode and Kilo do:
     breadth first, the shallower skill winning a name, as conforme reads them.
     Each copy holds them flat (`<name>/SKILL.md`)."""
     found = skills_in(root)
