@@ -2,7 +2,7 @@
 
 > Cognition's AI IDE, formerly Windsurf. Source: `--from devin`
 
-**Last verified online:** 2026-11-12, against Devin Desktop 3.12.43 and Devin CLI 3000.12.43 (https://docs.devin.ai/desktop/changelog, https://docs.devin.ai/cli/changelog/stable)
+**Last verified online:** 2026-12-02, against Devin Desktop 3.16.11 and Devin CLI 3000.16.11 (https://docs.devin.ai/desktop/changelog, https://docs.devin.ai/cli/changelog/stable)
 
 Windsurf was renamed Devin Desktop in v3.0.12 (2026-06-02). Since v3.6.21
 (2026-07-29) new tabs defaulted to the **Devin Local** agent, and v3.9.19
@@ -85,6 +85,7 @@ conforme's tool id was `windsurf` until 4.0.0 and is now `devin`.
 - Devin Local also reads `CLAUDE.md`, `.cursor/rules/`, `AGENTS.md`, `AGENT.md` and a personal `AGENTS.local.md` (https://docs.devin.ai/cli/extensibility/rules); AGENTS.md at the root is always-on, and in a subdirectory it applies to `<dir>/**`
 - Devin also loads skills from `.agents/skills/` and `.kiro/skills/`, and "also reads skills that other tools keep in their own directories" "such as `.claude/skills/`, `.github/skills/`, `.codex/skills/`" (https://docs.devin.ai/cli/extensibility/skills/overview), so a skill can appear twice when Codex/Zed, Kiro, Claude Code or Copilot are synced too; `.cursor/skills/` is not among them
 - `globs` is written as one comma-separated string, the historical Windsurf form, with brace groups expanded (`src/*.{ts,tsx}` → `src/*.ts, src/*.tsx`); a YAML list is also read. Whether the current agent splits a comma-separated string is not documented (unverified)
+- The YAML writer single-quotes a `globs` value that needs quoting (`globs: '**/*.rs'`); Devin CLI v3000.15.14 (2026-11-25): "Rules in `.devin/rules` and `.windsurf/rules` now accept single quoted `globs` strings" (https://docs.devin.ai/cli/changelog/stable), so glob rules conforme writes need Devin CLI 3000.15.14 or later
 - Subagents (`.devin/agents/`, also `.agents/agents/`) are marked experimental upstream and are not generated yet (known gap)
 - Hooks and workflows are Devin-specific and not synced
 - The docs live at `docs.devin.ai` (the old `docs.windsurf.com/*` URLs redirect there); `cli.devin.ai/docs/*` redirects to `docs.devin.ai/cli/*`

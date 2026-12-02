@@ -13,6 +13,29 @@ const MAX_DESCRIPTION_LEN: usize = 1024;
 /// loads again since 2.1.283).
 const CLAUDE_RESERVED_SKILL_NAMES: &[&str] = &["synced", "anthropic-skills"];
 
+/// Skill names Claude Code reserves only on a Mac with computer use on:
+/// "Changed `computer-use` to a reserved skill name on Macs with computer use
+/// on: your own skill or command of that name stops loading" (CHANGELOG
+/// 2.1.332).
+const CLAUDE_MAC_RESERVED_SKILL_NAMES: &[&str] = &["computer-use"];
+
+/// The warning for a skill Claude Code will not load because of its name.
+fn claude_reserved_skill_warning(name: &str) -> Option<String> {
+    let sanitized = sanitize_name(name);
+    if CLAUDE_RESERVED_SKILL_NAMES.contains(&sanitized.as_str()) {
+        Some(format!(
+            "Skill '{name}' uses a name Claude Code reserves; Claude Code skips it"
+        ))
+    } else if CLAUDE_MAC_RESERVED_SKILL_NAMES.contains(&sanitized.as_str()) {
+        Some(format!(
+            "Skill '{name}' uses a name Claude Code reserves on a Mac with computer use on; \
+             Claude Code skips it there"
+        ))
+    } else {
+        None
+    }
+}
+
 /// Every rule, skill and agent name becomes a file or folder name: through
 /// [`rule_file_name`] for rules, and [`sanitize_name`] (kebab-case ASCII, the
 /// `name` field too) for skills and agents. A name that sanitizes to nothing
@@ -230,12 +253,7 @@ pub fn validate(config: &NormalizedConfig, verbose: bool) -> bool {
         if skill.name.trim().is_empty() {
             errors.push("Skill with empty name found".to_string());
         }
-        if CLAUDE_RESERVED_SKILL_NAMES.contains(&sanitize_name(&skill.name).as_str()) {
-            warnings.push(format!(
-                "Skill '{}' uses a name Claude Code reserves; Claude Code skips it",
-                skill.name
-            ));
-        }
+        warnings.extend(claude_reserved_skill_warning(&skill.name));
         if skill.description.chars().count() > MAX_DESCRIPTION_LEN {
             warnings.push(format!(
                 "Skill '{}' has a description over {MAX_DESCRIPTION_LEN} characters; Zoo Code and Mistral Vibe skip it",
@@ -493,6 +511,20 @@ mod tests {
         assert!(!validate(&rule("Top instructions."), false));
         // Without instructions the `general` file is free.
         assert!(validate(&rule(""), false));
+    }
+
+    #[test]
+    fn test_claude_reserved_skill_names_are_warned() {
+        assert!(claude_reserved_skill_warning("synced")
+            .unwrap()
+            .ends_with("Claude Code skips it"));
+        assert!(claude_reserved_skill_warning("anthropic-skills").is_some());
+        // Reserved on Macs with computer use on since Claude Code 2.1.332.
+        assert!(claude_reserved_skill_warning("Computer Use")
+            .unwrap()
+            .contains("on a Mac with computer use on"));
+        assert!(claude_reserved_skill_warning("claude-ai").is_none());
+        assert!(claude_reserved_skill_warning("deploy").is_none());
     }
 
     #[test]

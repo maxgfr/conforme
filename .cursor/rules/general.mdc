@@ -92,7 +92,9 @@ trait's `generate` / `warnings` flatten what a tool cannot hold
 marketplace (`## Marketplace: m` declares it), synced between Claude Code and
 Copilot `enabledPlugins` / `extraKnownMarketplaces` and Codex `[plugins]`
 (`src/marketplaces.rs`). A bundle's hooks are translated between Claude Code,
-Vibe and Antigravity (`src/hooks.rs`); the project's own hooks (`## Hook:`,
+Vibe and Antigravity (`src/hooks.rs`), its MCP servers' plugin root per tool
+(`plugins::bundle_mcp_servers`), and `migrate` writes bundles to an output
+that holds them; the project's own hooks (`## Hook:`,
 `.claude/settings.json` `hooks`, …) only with `hooks = true`, into Claude
 Code, Copilot, Codex, Antigravity and Vibe (`AiToolAdapter::holds_hooks`);
 see `docs/plugins.md`.
@@ -185,10 +187,11 @@ exists that the source does not read. `--dry-run` reports identical files as
 `AiToolAdapter::source_files(project_root)` lists what `read()` loads outside
 the tool's managed directories, only paths that exist and are used: Claude Code
 `CLAUDE.md` (or `AGENTS.md` + `.claude/AGENTS.md` in the fallback), Codex
-`AGENTS.md`, OpenCode `AGENTS.md`, Kilo the first of
+`AGENTS.md`, OpenCode the first of `AGENTS.md` / `CLAUDE.md`, Kilo the first of
 `AGENTS.md` / `CLAUDE.md` / `CONTEXT.md` plus its rule directories, Vibe
 `AGENTS.md` plus `.agents/skills` when `.vibe/skills` has none, DeepSeek the first of `AGENTS.md` /
-`CLAUDE.md` plus `.agents/skills` when `.dsh/skills` has none, Gemini CLI its
+`CLAUDE.md` plus `.agents/skills` when `.dsh/skills` has none, Kiro `.agents/skills`
+when `.kiro/skills` has none, Gemini CLI its
 existing context files, Devin `global_rules.md` and `.windsurfrules`, Cursor `.cursorrules`, Antigravity CLI the first of `AGENTS.md` / `GEMINI.md`, Zoo Code
 `.roorules`. With that tool as the source no target writes them
 (`sync::target_files` / `write_target`), `remove`/`migrate` never delete them,

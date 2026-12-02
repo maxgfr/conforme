@@ -6,7 +6,7 @@ use crate::adapters::{AiToolAdapter, ManagedDir};
 use crate::config::NormalizedConfig;
 
 /// OpenCode 2 adapter.
-/// OpenCode 2 reads AGENTS.md (and no CLAUDE.md fallback), skills from
+/// OpenCode 2 reads AGENTS.md (else CLAUDE.md), skills from
 /// .opencode/skills/ (also .claude/skills/, .agents/skills/) and agents from
 /// .opencode/agents/<name>.md. MCP servers live inside `opencode.json` under
 /// `mcp.servers`.
@@ -16,9 +16,13 @@ pub struct OpenCodeAdapter;
 /// stops six directories below the source root" (`MAX_DEPTH = 6`).
 const OPENCODE_SKILL_DEPTH: usize = 6;
 
-/// OpenCode 2 "currently only discovers AGENTS.md"
-/// (https://opencode.ai/docs/migrate-v1/#instruction-files).
-const INSTRUCTION_FILES: &[&str] = &["AGENTS.md"];
+/// OpenCode 2 reads `AGENTS.md`, else `CLAUDE.md`: "In any directory without
+/// an `AGENTS.md`, OpenCode reads `CLAUDE.md` instead"
+/// (https://opencode.ai/docs/instructions/; `packages/core/src/instruction-discovery.ts`:
+/// "CLAUDE.md stands in for AGENTS.md in a directory that has none", again
+/// since v2.3.1, #64474; `OPENCODE_DISABLE_CLAUDE_CODE` or
+/// `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT` turns the fallback off).
+const INSTRUCTION_FILES: &[&str] = &["AGENTS.md", "CLAUDE.md"];
 
 /// The project config files OpenCode merges, lowest precedence first.
 const CONFIG_FILES: &[&str] = &[

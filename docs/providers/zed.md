@@ -2,7 +2,7 @@
 
 > High-performance editor with AI agent. Source: `--from zed`
 
-**Last verified online:** 2026-11-12, against Zed 1.28.1 (https://zed.dev/releases/stable)
+**Last verified online:** 2026-12-02, against Zed 1.30.2 (https://zed.dev/releases/stable)
 
 ## Official docs
 
@@ -65,4 +65,6 @@ Fallback chain: `.rules` -> `.cursorrules` -> `.windsurfrules` -> `.clinerules` 
 - Zed plans to deprecate MCP server extensions in favour of the official MCP registry; `context_servers` entries in settings are unaffected
 - An empty config generates no `.rules` file at all (no blank file is dropped into the repository)
 - A `SKILL.md` over 100 KB fails to load (`crates/agent_skills/agent_skills.rs`), which the skills page does not mention; a project skill named `create-skill` shadows Zed's built-in one ("`ProjectLocal` > `Global` > `BuiltIn`", same file)
+- "**50KB catalog budget.** The total size of all skill names and descriptions is capped at 50KB. Skills that don't fit are dropped from the catalog with a warning in the UI" (https://zed.dev/docs/ai/skills, `MAX_SKILL_DESCRIPTIONS_SIZE: usize = 50 * 1024` in `crates/agent_skills/agent_skills.rs`, v1.30.2). conforme does not check that total
+- The skills page says a name must "Not contain consecutive hyphens (`--`)", but `validate_name` (same file, v1.30.2) checks only length, a leading or trailing hyphen and the character set (docs versus source); conforme's `sanitize_name` collapses runs of hyphens anyway, so either reading is met
 - New page https://zed.dev/docs/ai/agents compares the Zed Agent, external agents and terminal threads; it holds no config

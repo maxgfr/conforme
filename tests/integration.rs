@@ -6326,6 +6326,83 @@ fn test_migrate_keeps_the_source_bundle() {
     assert!(bundle.join("skills/lint/SKILL.md").is_file());
 }
 
+/// `migrate` to a tool that holds plugin bundles writes the plugin there as a
+/// bundle, as `sync` does: flattened, it would be written loose beside the
+/// bundle a sync left, and loaded twice.
+#[test]
+fn test_migrate_into_a_bundle_tool_keeps_the_plugin_a_bundle() {
+    for (output, tool_dir, bundle, loose) in [
+        (
+            "codex",
+            ".codex",
+            ".codex/plugins/review-kit",
+            ".agents/skills/lint",
+        ),
+        (
+            "vibe",
+            ".vibe",
+            ".vibe/plugins/review-kit",
+            ".vibe/skills/lint",
+        ),
+        (
+            "antigravity",
+            ".agents/rules",
+            ".agents/plugins/review-kit",
+            ".agents/skills/lint",
+        ),
+    ] {
+        let dir = claude_plugin_project();
+        let root = dir.path();
+        for tool in [".cursor", ".vibe", ".agents"] {
+            fs::remove_dir_all(root.join(tool)).unwrap();
+        }
+        fs::create_dir_all(root.join(tool_dir)).unwrap();
+        conforme()
+            .args(["-C", root.to_str().unwrap(), "sync"])
+            .assert()
+            .success();
+        conforme()
+            .args([
+                "-C",
+                root.to_str().unwrap(),
+                "migrate",
+                "--source",
+                "claude",
+                "--output",
+                output,
+            ])
+            .assert()
+            .success();
+        let bundle = root.join(bundle);
+        assert!(
+            bundle.join("skills/lint/SKILL.md").is_file(),
+            "{output}: bundle kept"
+        );
+        assert!(
+            !root.join(loose).exists(),
+            "{output}: the plugin's skill is not written loose"
+        );
+        if output == "codex" {
+            let marketplace =
+                fs::read_to_string(root.join(".agents/plugins/marketplace.json")).unwrap();
+            assert!(marketplace.contains("./.codex/plugins/review-kit"));
+            let config = fs::read_to_string(root.join(".codex/config.toml")).unwrap();
+            assert!(config.contains("[plugins.\"review-kit@conforme\"]"));
+        }
+        // The source bundle stays, so Claude Code is still detected: left
+        // out, the output is in sync with itself.
+        fs::write(
+            root.join(".conformerc.toml"),
+            format!("source = \"{output}\"\nexclude = [\"claude\"]\n"),
+        )
+        .unwrap();
+        conforme()
+            .args(["-C", root.to_str().unwrap(), "check"])
+            .assert()
+            .success();
+    }
+}
+
 /// A folder that is both a skill and a plugin (a root `SKILL.md` beside the
 /// manifest) is a skill elsewhere without the plugin's files attached.
 #[test]

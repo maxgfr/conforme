@@ -142,7 +142,7 @@ pub fn print_help_ai() {
         "opencode",
         "AGENTS.md (native) + .opencode/opencode.json",
         &[
-            "Targets OpenCode 2: AGENTS.md only (no CLAUDE.md or CONTEXT.md fallback)",
+            "Targets OpenCode 2: AGENTS.md, else CLAUDE.md (no CONTEXT.md fallback)",
             "Skills synced to .opencode/skills/<name>/SKILL.md (name, description, disable-model-invocation for a manual skill)",
             "MCP merged into .opencode/opencode.jsonc if it exists, else .opencode/opencode.json, under `mcp.servers` (type:local/remote, command as single array, key `environment`, {env:VAR}, `disabled` toggle); never the root opencode.json, which Kilo Code loads with OpenCode 1's schema",
             "Legacy SSE servers written as type remote with a warning (OpenCode 2 speaks streamable HTTP only; read back as streamable HTTP)",
@@ -261,8 +261,11 @@ pub fn print_help_ai() {
          .agents/plugins/<plugin>/plugin.json, Codex .codex/plugins/<plugin>/ listed in \
          .agents/plugins/marketplace.json and enabled in .codex/config.toml (both merged); \
          conforme's carry a .conforme-plugin marker. A bundle's hooks are translated: Claude \
-         hooks/hooks.json, Vibe ai.mistral.vibe/hooks.toml (pre_tool, post_tool, post_agent), \
-         Antigravity hooks.json (PreToolUse, PostToolUse, SessionStart, Stop)."
+         hooks/hooks.json, Vibe ai.mistral.vibe/hooks.toml (pre_tool, post_tool, post_agent, session_start, \
+         session_end), \
+         Antigravity hooks.json (PreToolUse, PostToolUse, SessionStart, Stop). A bundle's MCP \
+         servers get ${{PLUGIN_ROOT}} (a command in the bundle as ./<path>) outside Claude Code. \
+         migrate writes a plugin as a bundle into an output that holds bundles."
     );
     println!(
         "  Every other tool gets the plugin's content as its own: its instructions as an \

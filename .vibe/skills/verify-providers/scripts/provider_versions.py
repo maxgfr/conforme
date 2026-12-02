@@ -90,7 +90,7 @@ PROVIDERS = {
         {"cli": npm("@github/copilot"), "vscode": vscode},
         "Copilot CLI {cli} and VS Code {vscode}",
     ),
-    "cursor": ("https://cursor.com/changelog, https://cursor.com/docs/cli/changelog", None),
+    "cursor": ("https://cursor.com/docs/release-notes, https://docs.grok.com/build/overview#update", None),
     "deepseek": (
         {"harness": github("deepseek-ai/deepseek-harness", tag=r"(dsh-)?v\d", prerelease=True)},
         "DeepSeek Harness v{harness}",

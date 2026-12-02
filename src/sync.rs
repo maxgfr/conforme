@@ -1310,14 +1310,14 @@ fn checked_plugins(config: NormalizedConfig) -> Result<NormalizedConfig> {
     Ok(config)
 }
 
-/// The source config with every plugin flattened ([`checked_plugins`] then
-/// [`crate::plugins::flatten`]): what `migrate` carries to its output.
-fn flattened_source(config: NormalizedConfig) -> Result<NormalizedConfig> {
-    let config = checked_plugins(config)?;
+/// A checked source config ([`checked_plugins`]) with every plugin flattened
+/// ([`crate::plugins::flatten`]): what `migrate` compares, validates and
+/// deletes with, and carries to an output that holds no bundle.
+fn flattened(config: &NormalizedConfig) -> Result<NormalizedConfig> {
     if config.plugins.is_empty() {
-        return Ok(config);
+        return Ok(config.clone());
     }
-    Ok(crate::plugins::flatten(&config)?.0)
+    Ok(crate::plugins::flatten(config)?.0)
 }
 
 /// `config` as AGENTS.md holds it and as it is compared with an existing
@@ -1332,7 +1332,7 @@ fn flat_view(config: &NormalizedConfig) -> std::borrow::Cow<'_, NormalizedConfig
     }
 }
 
-/// An AGENTS.md read the way the source is ([`flattened_source`], without its
+/// An AGENTS.md read the way the source is ([`flattened`], without its
 /// warnings), so it compares with it: a `## Skill:` section placed in a
 /// plugin is the same skill once flattened.
 fn parse_agents_md_flat(text: &str) -> Result<NormalizedConfig> {
@@ -2495,14 +2495,18 @@ pub fn run_migrate(
         );
     }
 
-    // Read config from source
-    let config =
+    // Read config from source. Its plugins stay whole for the output, which
+    // holds them as bundles when it can (as `sync` writes them); everything
+    // else (validation, AGENTS.md, the source files to delete, what the
+    // other tools keep) works on the flattened config, as before.
+    let source_config =
         gated_hooks(
-            flattened_source(source_adapter.read(project_root).with_context(|| {
+            checked_plugins(source_adapter.read(project_root).with_context(|| {
                 format!("failed to read config from {}", source_adapter.name())
             })?)?,
             &ProjectConfig::load(project_root)?,
         );
+    let config = flattened(&source_config)?;
     if source == "opencode" {
         if let Some(notice) = adapters::opencode::opencode_1_notice(project_root) {
             eprintln!("  {} OpenCode: {notice}", "!".yellow());
@@ -2538,8 +2542,16 @@ pub fn run_migrate(
     // (`.agents/skills/` for Codex and Zed) alone, as `sync` does: the
     // skills there are already the output's, and regenerating them would drop
     // frontmatter conforme does not model and flatten nested skills.
-    let mut output_config =
-        target_config(project_root, source, output_adapter.as_ref(), &config).into_owned();
+    // A plugin is a bundle in an output that holds bundles (Codex, Vibe,
+    // Antigravity): flattened there, it would be written twice, loose and in
+    // the bundle a previous sync left.
+    let mut output_config = target_config(
+        project_root,
+        source,
+        output_adapter.as_ref(),
+        &source_config,
+    )
+    .into_owned();
 
     // Codex, OpenCode, DeepSeek, Vibe and Kilo (and Gemini CLI when it only loads
     // AGENTS.md) keep their instructions in AGENTS.md: generating nothing

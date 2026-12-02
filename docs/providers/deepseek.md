@@ -2,7 +2,7 @@
 
 > DeepSeek's open-source agent harness (`dsh`), in preview. Source: `--from deepseek`
 
-**Last verified online:** 2026-11-12, against DeepSeek Harness v0.2.2-rc.2 (https://github.com/deepseek-ai/deepseek-harness/releases)
+**Last verified online:** 2026-12-02, against DeepSeek Harness v0.2.3-alpha.3 (https://github.com/deepseek-ai/deepseek-harness/releases)
 
 ## Official docs
 
@@ -100,7 +100,11 @@ Since v0.2.2-rc.2, MCP servers can also be one `@deepseek-ai/dsh-mcp-manager`
 row holding a `config.servers.<name>` map (`transport`, `enabled`, values as
 `${credential:REF}` templates); "the manager governs the global plane only"
 (https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md).
-It is user- and profile-level too, so conforme still writes nothing for it.
+A server can also be its own row ("Declaring a server as its own row": a
+`@deepseek-ai/dsh-mcp-manager/server` row with `serverName` and "the fields of
+one `servers` entry except `enabled`"), beside the manager row in the same
+composition. It is user- and profile-level too, so conforme still writes
+nothing for it.
 
 Hooks: DeepSeek Harness has no hooks file of its own. Two experimental bridges,
 `@deepseek-ai/dsh-hooks-claude-code` and `dsh-hooks-codex`, run the hooks of a
@@ -150,7 +154,9 @@ no default composition mounts them, so conforme writes no hooks for it.
 - Preview — the harness README ("developer preview") warns that APIs will change; the product page now says "public preview"
 - Everything is a Cordis plugin: models, tools, skills, sessions, sandboxes,
   storage, loops, scheduling, and the UI
-- Run locally with `npx @deepseek-ai/dsh web` (Node.js `^22.19` or `>=24`),
+- Run locally with `npx @deepseek-ai/dsh web` (Node.js `^24.22.3 || >=26.13.1`,
+  `apps/cli/package.json` at `dsh-v0.2.3-alpha.3`; alpha.2: "DSH now requires
+  Node.js 24.22.3 or later in the 24.x series, or 26.13.1 or later"),
   which serves the Web UI on `http://127.0.0.1:3080`
 - Subagents exist at runtime (the `subagent` packages) but are plugin-composed,
   not user-defined markdown files, so conforme does not sync agents here

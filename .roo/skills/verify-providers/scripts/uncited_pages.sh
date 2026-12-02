@@ -19,16 +19,17 @@ grep -oh 'https://[^ )>,`"]*' "$root"/docs/providers/*.md | normalize > "$out/ci
 topics='rule|skill|agent|mcp|config|setting|instruction|memory|steering|context|custom|mode|hook|command|prompt|trust|permission|plugin|extension|cli'
 skip='/(zh|ja|ko|fr|de|es|pt|ru|it|tr|id|pl|vi|uk|zh-cn|zh-tw|pt-br)(/|$)|blog|pricing'
 
-# One docs index per vendor; add a line when an adapter is added.
-while read -r site url; do
+# One docs index per vendor; add a line when an adapter is added. An optional
+# third field keeps only the pages under that URL prefix (a site-wide sitemap).
+while read -r site url prefix; do
   curl -sS -A 'Mozilla/5.0' --max-time 60 -L "$url" 2>/dev/null \
-    | grep -oE 'https://[^ <>"()]*' | normalize > "$out/$site.all"
+    | grep -oE 'https://[^ <>"()]*' | grep -F "${prefix:-https://}" | normalize > "$out/$site.all"
   [ -s "$out/$site.all" ] || echo "$site: no page read from $url (find its current docs index)" >&2
   grep -iE "$topics" "$out/$site.all" | grep -viE "$skip" | grep -vxFf "$out/cited.txt" > "$out/$site.new"
   printf '%-10s %5s pages, %4s uncited on topic\n' "$site" "$(wc -l < "$out/$site.all")" "$(wc -l < "$out/$site.new")"
 done <<'SITES'
 claude https://code.claude.com/docs/llms.txt
-cursor https://cursor.com/llms.txt
+cursor https://docs.grok.com/llms.txt https://docs.grok.com/build/
 codex https://developers.openai.com/codex/llms.txt
 opencode https://opencode.ai/sitemap.xml
 kilo https://kilo.ai/docs/llms.txt
@@ -39,6 +40,6 @@ zed https://zed.dev/docs/llms.txt
 kiro https://kiro.dev/llms.txt
 devin https://docs.devin.ai/llms.txt
 zoocode https://docs.zoocode.dev/sitemap.xml
-vibe https://docs.mistral.ai/llms.txt
+vibe https://docs.mistral.ai/sitemap.xml https://docs.mistral.ai/vibe/
 SITES
 echo "DeepSeek Harness has no docs index: browse its developer docs and the repository's docs/ tree."

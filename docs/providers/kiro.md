@@ -2,7 +2,7 @@
 
 > AWS's AI IDE, successor to Amazon Q CLI. Source: `--from kiro`
 
-**Last verified online:** 2026-11-12, against Kiro CLI 3.2.1 and IDE 1.4.154 (https://kiro.dev/changelog/)
+**Last verified online:** 2026-12-02, against Kiro CLI 3.8.0 and IDE 1.6.8 (https://kiro.dev/changelog/)
 
 ## Official docs
 
@@ -41,7 +41,7 @@
 |---------|------|--------|
 | Rules (steering) | `.kiro/steering/*.md` | YAML frontmatter: `inclusion`, `fileMatchPattern`, `name`, `description` |
 | Skills | `.kiro/skills/<name>/SKILL.md` | YAML frontmatter: `name` ("Lowercase letters, numbers, and hyphens only (max 64 chars)"), `description` ("max 1024 chars") (required, https://kiro.dev/docs/skills/); `license`, `compatibility`, `metadata` (optional) |
-| Agents | `.kiro/agents/<name>.md` | YAML frontmatter: `description`, `model`, `tools` (no `name` — Kiro derives it from the file path) |
+| Agents | `.kiro/agents/<name>.md` | YAML frontmatter: `description`, `model`, `tools`; conforme writes no `name`, which is "optional, derived from filename if not specified" (https://kiro.dev/docs/custom-agents/configuration-reference/) |
 | MCP | `.kiro/settings/mcp.json` (merged) | JSON: `{ "mcpServers": { ... } }`; per-server `disabled`, `autoApprove`, `disabledTools`, `oauth` are Kiro's and survive a sync |
 
 ## Activation modes
@@ -60,7 +60,7 @@
 - Capabilities: activation_modes, skills, agents, MCP
 - General instructions -> `general.md` with `inclusion: always`
 - `fileMatchPattern` accepts both string and YAML array
-- `read()` round-trips steering plus skills (`.kiro/skills/`), agents (`.kiro/agents/`), and MCP (`.kiro/settings/mcp.json`)
+- `read()` round-trips steering plus skills (`.kiro/skills/`, else the shared `.agents/skills/`), agents (`.kiro/agents/`), and MCP (`.kiro/settings/mcp.json`)
 - `${VAR:-default}` loses its default and an editor variable (`${workspaceFolder}`) is not resolved in `.kiro/settings/mcp.json`: `sync` warns
 - A server with `disabled: true` is not read when Kiro is the source, and is kept when Kiro is a target
 - CLI 2.30.0 (2026-10-12) offers at startup to "Switch to V3 and upgrade my configs", which turns on automatic agent upgrading (https://kiro.dev/changelog/cli/2-30/); "Kiro backs up each original configuration as `<name>.json.bak`", and CLI 3.0.0 (2026-11-03) "makes V3 the default agent harness for interactive Kiro CLI sessions"; "To keep the V2 agent, run `kiro-cli --v2`", headless scripts without `--trust-all-tools` stay on V2, and "Kiro upgrades custom agents still in the V2 format unless you turn that off" (https://kiro.dev/changelog/cli/3-0/). conforme sweeps only `.md` files in `.kiro/agents/`, so those backups survive. CLI 2.31.0 (2026-10-13) adds a command sandbox (`/sandbox`, not synced) and "loads MCP tools on demand" (https://kiro.dev/changelog/cli/2-31/)
@@ -69,6 +69,7 @@
 
 ## Notes
 
+- Shared skills: "In Kiro CLI 3.7.1 or later, Kiro also loads skills from `.agents/skills/` in the workspace", and "Within one scope, a `.kiro/skills/` skill wins over an `.agents/skills/` skill with the same name" (https://kiro.dev/docs/skills/). conforme reads `.agents/skills/` only when `.kiro/skills/` holds no skill (as for Mistral Vibe and DeepSeek), so a Codex or Zed copy there is not taken for Kiro's own; it is then Kiro's `source_files()` (never written by another target, deleted by `remove`/`migrate` nor gitignored) and is watched. conforme keeps writing Kiro's skills to `.kiro/skills/`
 - Kiro has a rich hook system. As of Kiro CLI 3.0 hooks are standalone `.kiro/hooks/*.json` files rather than blocks embedded in an agent config, and the triggers are PascalCase (`agentSpawn` became `SessionStart`, see https://kiro.dev/docs/cli/v3/); hooks are not synced
 - "Powers" now follow the Agent Plugins spec: a `plugin.json` plus `skills/` and `mcp.json` (steering under `dev.kiro/`)
 - `.kiro/agents/` accepts a Markdown **or** a JSON file, and the filename becomes the agent name. conforme writes Markdown. `name` is a recognized frontmatter key, but since the filename already supplies it conforme omits it to avoid two competing sources of truth

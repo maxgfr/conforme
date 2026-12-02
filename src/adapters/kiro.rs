@@ -12,7 +12,18 @@ use crate::frontmatter;
 /// - fileMatchPattern: glob patterns (string or array)
 /// - name: required for auto inclusion
 /// - description: required for auto inclusion
+///
+/// Skills live in `.kiro/skills/<name>/SKILL.md`; Kiro CLI 3.7.1+ also loads
+/// the workspace's `.agents/skills/`, where "a `.kiro/skills/` skill wins over
+/// an `.agents/skills/` skill with the same name" (https://kiro.dev/docs/skills/).
 pub struct KiroAdapter;
+
+/// The skills in `.kiro/skills`; the shared `.agents/skills` root is read
+/// only when there are none (as for Vibe and DeepSeek), so a Codex or Zed
+/// copy there is not taken for the source's own.
+fn own_skills(project_root: &Path) -> Result<Vec<crate::config::NormalizedSkill>> {
+    crate::skills::read_skills_from_dir(&project_root.join(".kiro").join("skills"))
+}
 
 impl AiToolAdapter for KiroAdapter {
     /// What its variable syntax cannot carry (see [`crate::mcp::env_ref_losses`]).
@@ -43,6 +54,15 @@ impl AiToolAdapter for KiroAdapter {
             skills: true,
             agents: true,
             mcp: true,
+        }
+    }
+
+    fn source_files(&self, project_root: &Path) -> Vec<PathBuf> {
+        let shared = project_root.join(".agents").join("skills");
+        if shared.is_dir() && own_skills(project_root).is_ok_and(|s| s.is_empty()) {
+            vec![shared]
+        } else {
+            Vec::new()
         }
     }
 
@@ -100,8 +120,11 @@ impl AiToolAdapter for KiroAdapter {
         }
 
         // Read skills, agents, and MCP so a Kiro project round-trips as a source.
-        let skills =
-            crate::skills::read_skills_from_dir(&project_root.join(".kiro").join("skills"))?;
+        let mut skills = own_skills(project_root)?;
+        if skills.is_empty() {
+            skills =
+                crate::skills::read_skills_from_dir(&project_root.join(".agents").join("skills"))?;
+        }
         let mut agents =
             crate::skills::read_agents_from_dir(&project_root.join(".kiro").join("agents"), false)?;
         // Kiro's `task` is its task-list tool (aliases `todo`, `todo_list`),
@@ -289,6 +312,36 @@ fn build_kiro_fields(rule: &NormalizedRule) -> BTreeMap<String, serde_norway::Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Kiro CLI 3.7.1+ loads `.agents/skills/`, a `.kiro/skills/` skill
+    /// winning: the shared root is read only when `.kiro/skills` has none.
+    #[test]
+    fn test_read_falls_back_to_shared_skills_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let skill = |dir: &str, name: &str| {
+            let dir = tmp.path().join(dir).join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("SKILL.md"),
+                format!("---\nname: {name}\ndescription: D\n---\n\nBody.\n"),
+            )
+            .unwrap();
+        };
+        skill(".agents/skills", "other");
+        let config = KiroAdapter.read(tmp.path()).unwrap();
+        assert_eq!(config.skills.len(), 1);
+        assert_eq!(config.skills[0].name, "other");
+        assert_eq!(
+            KiroAdapter.source_files(tmp.path()),
+            vec![tmp.path().join(".agents").join("skills")]
+        );
+
+        skill(".kiro/skills", "deploy");
+        let config = KiroAdapter.read(tmp.path()).unwrap();
+        assert_eq!(config.skills.len(), 1);
+        assert_eq!(config.skills[0].name, "deploy");
+        assert!(KiroAdapter.source_files(tmp.path()).is_empty());
+    }
     use crate::config::{
         ActivationMode, McpTransport, NormalizedAgent, NormalizedConfig, NormalizedMcpServer,
         NormalizedRule, NormalizedSkill,

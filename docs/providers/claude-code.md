@@ -2,7 +2,7 @@
 
 > Anthropic's CLI agent. Source: `--from claude`
 
-**Last verified online:** 2026-11-12, against Claude Code 2.1.322 (https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)
+**Last verified online:** 2026-12-02, against Claude Code 2.1.334 (https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)
 
 ## Official docs
 
@@ -85,7 +85,7 @@
 - A Claude source with only `.claude/AGENTS.md` (no root `AGENTS.md`) gives the tools that read `AGENTS.md` natively (Codex, OpenCode, DeepSeek, Mistral Vibe, Kilo Code) no instructions: `AGENTS.md` is not generated, since the source reads `AGENTS.md` itself (known gap)
 - A skill or agent is always written with a `description`, falling back to its name when the source has none (other tools skip entries without one)
 - Agent `name` may be up to 256 characters upstream; conforme's `sanitize_name` keeps every tool's names at 64 or fewer
-- Claude Code skips skills named `synced` or `anthropic-skills` (and, outside a plugin, any name starting with `anthropic-skills:`); conforme's validation warns about the first two. A name with the `anthropic-skills:` prefix needs no warning: `sanitize_name` writes `anthropic-skills:pdf` as `anthropic-skills-pdf`, which loads. `claude-ai`, reserved in 2.1.282 only, loads again since 2.1.283
+- Claude Code skips skills named `synced` or `anthropic-skills` (and, outside a plugin, any name starting with `anthropic-skills:`); conforme's validation warns about the first two. A name with the `anthropic-skills:` prefix needs no warning: `sanitize_name` writes `anthropic-skills:pdf` as `anthropic-skills-pdf`, which loads. `claude-ai`, reserved in 2.1.282 only, loads again since 2.1.283. Since 2.1.332 `computer-use` is reserved too, on Macs with computer use on only: "Changed `computer-use` to a reserved skill name on Macs with computer use on: your own skill or command of that name stops loading" (https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md); validation warns about it, naming that condition
 - "Claude Code reserves the names of its built-in servers, including `workspace`, `claude-in-chrome`, `computer-use`, `Claude Preview`, and `Claude Browser`": it "skips it at load time and shows a warning" (https://code.claude.com/docs/en/mcp). `sync` warns about those five names; the server is still written, since the source may be meant for other tools
 - In a remote server's `url` and `headers`, Claude Code "reads credential variables from your environment as empty rather than expanding them", "whether or not you have set the variable", and "a `:-default` fallback on it is ignored"; the page names `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `AWS_BEARER_TOKEN_BEDROCK`, `HTTPS_PROXY` and `NPM_TOKEN` as examples (https://code.claude.com/docs/en/mcp). `sync` warns about those five
 - Since 2.1.299 Claude Code refuses a skill folder or command file or folder whose name holds "a zero-width space or a control character", "a private-use or unassigned character", "a character that changes the direction of the text around it", "a blank other than one plain space between words" or "`<` or `>`": it "doesn't load" (https://code.claude.com/docs/en/skills, CHANGELOG 2.1.299). conforme's `read()` skips those too, so they do not reach the other tools; unassigned code points are not detected (that needs Unicode tables)

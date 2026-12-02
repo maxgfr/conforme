@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::config::{
-    rule_file_name, sanitize_name, ActivationMode, NormalizedConfig, NormalizedPlugin,
-    NormalizedRule,
+    rule_file_name, sanitize_name, ActivationMode, McpTransport, NormalizedConfig,
+    NormalizedMcpServer, NormalizedPlugin, NormalizedRule,
 };
 
 /// Marks a plugin bundle folder conforme generated: kept in step with the
@@ -42,7 +42,8 @@ pub enum BundleFormat {
     /// `mcp.json`, `ai.mistral.vibe/agents/*.toml`.
     Vibe,
     /// Antigravity CLI: `plugin.json` (or `.antigravity-plugin/plugin.json`),
-    /// `skills/`, `agents/*.md`, `rules/` (`rules/AGENTS.md` always on),
+    /// `skills/`, `agents/*.md`, `rules/` (`rules/AGENTS.md`, or
+    /// `rules/GEMINI.md`, always on; conforme writes the first),
     /// `mcp_config.json` (https://antigravity.google/docs/build-plugins/).
     Antigravity,
     /// Codex: Agent Plugins 1.0 `plugin.json` (`.codex-plugin/plugin.json`
@@ -456,6 +457,90 @@ fn mcp_file(
     json_file(&serde_json::Value::Object(file))
 }
 
+/// `server` with `command` and every argument and `env` value rewritten.
+fn map_server_strings(
+    server: &NormalizedMcpServer,
+    command: impl Fn(&str) -> String,
+    value: impl Fn(&str) -> String,
+) -> NormalizedMcpServer {
+    let mut out = server.clone();
+    if let McpTransport::Stdio { command: cmd, args } = &mut out.transport {
+        *cmd = command(cmd);
+        for arg in args.iter_mut() {
+            *arg = value(arg);
+        }
+    }
+    for v in out.env.values_mut() {
+        *v = value(v);
+    }
+    out
+}
+
+/// A bundle's MCP servers with the plugin's folder spelled the way the
+/// bundle's tool expands it:
+/// - Claude Code: `${CLAUDE_PLUGIN_ROOT}` / `${CLAUDE_PLUGIN_DATA}`;
+/// - Mistral Vibe and Codex (Agent Plugins `mcp.json`) and Antigravity CLI:
+///   `${PLUGIN_ROOT}` / `${PLUGIN_DATA}` in arguments and `env`, the only
+///   placeholders they expand (`_PLUGIN_PLACEHOLDER_PATTERN`,
+///   `vibe/core/plugins/_native.py`, Vibe 3.2.0;
+///   `expand_agent_plugin_placeholders`,
+///   `codex-rs/codex-mcp/src/agent_plugin_config.rs`; "expanded in `args`,
+///   `cwd`, and custom `env` values",
+///   https://antigravity.google/docs/build-plugins/), and a command in the
+///   plugin root as `./<path>`: Vibe and Codex require "a bare executable
+///   name or a contained `./` path" and resolve it from the plugin root, and
+///   `agy plugin validate --strict` warns that `${PLUGIN_ROOT}` is not
+///   expanded in a `command` (it refuses `${CLAUDE_PLUGIN_ROOT}` anywhere).
+fn bundle_mcp_servers(
+    servers: &[NormalizedMcpServer],
+    format: BundleFormat,
+) -> Vec<NormalizedMcpServer> {
+    use crate::hooks::{claude_root, normalize_root};
+    servers
+        .iter()
+        .map(|server| match format {
+            BundleFormat::Claude => map_server_strings(server, claude_root, claude_root),
+            BundleFormat::Vibe | BundleFormat::Codex | BundleFormat::Antigravity => {
+                map_server_strings(
+                    server,
+                    |command| {
+                        let command = normalize_root(command);
+                        match command.strip_prefix("${PLUGIN_ROOT}/") {
+                            Some(rest) => format!("./{rest}"),
+                            None => command,
+                        }
+                    },
+                    normalize_root,
+                )
+            }
+        })
+        .collect()
+}
+
+/// A bundle's MCP servers read back ([`bundle_mcp_servers`] reversed): a
+/// command `./<path>`, in the plugin root, is `${PLUGIN_ROOT}/<path>`.
+fn read_bundle_mcp_servers(
+    servers: Vec<NormalizedMcpServer>,
+    format: BundleFormat,
+) -> Vec<NormalizedMcpServer> {
+    if format == BundleFormat::Claude {
+        return servers;
+    }
+    servers
+        .iter()
+        .map(|server| {
+            map_server_strings(
+                server,
+                |command| match command.strip_prefix("./") {
+                    Some(rest) => format!("${{PLUGIN_ROOT}}/{rest}"),
+                    None => command.to_string(),
+                },
+                str::to_string,
+            )
+        })
+        .collect()
+}
+
 /// The bundle files of `plugins` for a tool of `shape`: per plugin, its
 /// folder holding conforme's marker, the manifest, its components in the
 /// tool's layout and its loose files. A folder written by hand is left
@@ -494,7 +579,11 @@ pub fn generate_plugins(
                 if !plugin.mcp_servers.is_empty() {
                     files.push((
                         bundle.join(".mcp.json"),
-                        mcp_file(crate::mcp::CLAUDE_SHAPE.build(&plugin.mcp_servers), None)?,
+                        mcp_file(
+                            crate::mcp::CLAUDE_SHAPE
+                                .build(&bundle_mcp_servers(&plugin.mcp_servers, shape.format)),
+                            None,
+                        )?,
                     ));
                 }
                 // `hooks/hooks.json`: "The top-level `hooks` wrapper is
@@ -525,7 +614,8 @@ pub fn generate_plugins(
                     files.push((
                         bundle.join("mcp.json"),
                         mcp_file(
-                            crate::mcp::AGENT_PLUGINS_SHAPE.build(&plugin.mcp_servers),
+                            crate::mcp::AGENT_PLUGINS_SHAPE
+                                .build(&bundle_mcp_servers(&plugin.mcp_servers, shape.format)),
                             Some(crate::mcp::AGENT_PLUGINS_MCP_SCHEMA),
                         )?,
                     ));
@@ -561,7 +651,8 @@ pub fn generate_plugins(
                     files.push((
                         bundle.join("mcp_config.json"),
                         mcp_file(
-                            crate::mcp::ANTIGRAVITY_SHAPE.build(&plugin.mcp_servers),
+                            crate::mcp::ANTIGRAVITY_SHAPE
+                                .build(&bundle_mcp_servers(&plugin.mcp_servers, shape.format)),
                             None,
                         )?,
                     ));
@@ -592,7 +683,8 @@ pub fn generate_plugins(
                     files.push((
                         bundle.join("mcp.json"),
                         mcp_file(
-                            crate::mcp::AGENT_PLUGINS_SHAPE.build(&plugin.mcp_servers),
+                            crate::mcp::AGENT_PLUGINS_SHAPE
+                                .build(&bundle_mcp_servers(&plugin.mcp_servers, shape.format)),
                             Some(crate::mcp::AGENT_PLUGINS_MCP_SCHEMA),
                         )?,
                     ));
@@ -828,8 +920,13 @@ pub fn read_plugins(
                     crate::adapters::antigravity::read_agents_in(&bundle.join("agents"))?;
                 let rules_dir = bundle.join("rules");
                 plugin.rules = crate::adapters::antigravity::read_rules_in(&rules_dir)?;
-                let instructions = rules_dir.join("AGENTS.md");
-                if instructions.is_file() {
+                // "`rules/AGENTS.md` (or `rules/GEMINI.md`)" is loaded as an
+                // always-on rule (https://antigravity.google/docs/build-plugins/).
+                let instructions = ["AGENTS.md", "GEMINI.md"]
+                    .iter()
+                    .map(|name| rules_dir.join(name))
+                    .find(|path| path.is_file());
+                if let Some(instructions) = instructions {
                     plugin.instructions =
                         crate::config::read_text(&instructions)?.trim().to_string();
                 }
@@ -840,7 +937,10 @@ pub fn read_plugins(
             }
         };
         if let Some((path, server_shape)) = mcp_file.filter(|(path, _)| path.is_file()) {
-            plugin.mcp_servers = server_shape.read_file(&crate::config::read_text(&path)?)?;
+            plugin.mcp_servers = read_bundle_mcp_servers(
+                server_shape.read_file(&crate::config::read_text(&path)?)?,
+                shape.format,
+            );
         }
         plugin.hooks = read_bundle_hooks(&bundle, shape.format);
         let components: Vec<PathBuf> = shape
@@ -1178,6 +1278,82 @@ mod tests {
         );
         assert!(!is_url("mailto:me@example.com"));
         assert!(is_url("git+https://example.com/x"));
+    }
+
+    /// A bundle's MCP servers name the plugin's folder the way each tool
+    /// expands it, and read back as they were.
+    #[test]
+    fn test_bundle_mcp_plugin_root_per_shape_and_back() {
+        let mut kit = plugin("kit");
+        kit.description = "Kit".to_string();
+        kit.mcp_servers = vec![NormalizedMcpServer {
+            name: "local".to_string(),
+            transport: McpTransport::Stdio {
+                command: "${CLAUDE_PLUGIN_ROOT}/bin/server".to_string(),
+                args: vec![
+                    "${CLAUDE_PLUGIN_ROOT}/server.js".to_string(),
+                    "--data=${CLAUDE_PLUGIN_DATA}".to_string(),
+                ],
+            },
+            env: BTreeMap::from([("ROOT".to_string(), "${CLAUDE_PLUGIN_ROOT}".to_string())]),
+        }];
+        let server_of = |plugins: &[NormalizedPlugin]| plugins[0].mcp_servers[0].clone();
+        for (shape, file) in [
+            (&VIBE_PLUGINS, ".vibe/plugins/kit/mcp.json"),
+            (&CODEX_PLUGINS, ".codex/plugins/kit/mcp.json"),
+            (&ANTIGRAVITY_PLUGINS, ".agents/plugins/kit/mcp_config.json"),
+            (&CLAUDE_PLUGINS, ".claude/skills/kit/.mcp.json"),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            for (path, content) in
+                generate_plugins(tmp.path(), std::slice::from_ref(&kit), shape).unwrap()
+            {
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, content).unwrap();
+            }
+            let doc: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(tmp.path().join(file)).unwrap())
+                    .unwrap();
+            let server = &doc["mcpServers"]["local"];
+            let read = read_plugins(tmp.path(), shape, &|_| None).unwrap();
+            if shape.format == BundleFormat::Claude {
+                assert_eq!(server["command"], "${CLAUDE_PLUGIN_ROOT}/bin/server");
+                assert_eq!(server["args"][0], "${CLAUDE_PLUGIN_ROOT}/server.js");
+                assert_eq!(server_of(&read), kit.mcp_servers[0]);
+                continue;
+            }
+            assert_eq!(server["command"], "./bin/server", "{file}");
+            assert_eq!(server["args"][0], "${PLUGIN_ROOT}/server.js", "{file}");
+            assert_eq!(server["args"][1], "--data=${PLUGIN_DATA}", "{file}");
+            assert_eq!(server["env"]["ROOT"], "${PLUGIN_ROOT}", "{file}");
+            // Read back, then written for Claude Code: `${CLAUDE_PLUGIN_ROOT}`
+            // again.
+            let back = bundle_mcp_servers(&[server_of(&read)], BundleFormat::Claude);
+            assert_eq!(back[0], kit.mcp_servers[0], "{file}");
+        }
+    }
+
+    /// An Antigravity bundle's `rules/GEMINI.md` is its instructions when
+    /// there is no `rules/AGENTS.md`, which wins otherwise.
+    #[test]
+    fn test_antigravity_bundle_reads_rules_gemini_md() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bundle = tmp.path().join(".agents/plugins/kit");
+        std::fs::create_dir_all(bundle.join("rules")).unwrap();
+        std::fs::write(
+            bundle.join("plugin.json"),
+            "{\"name\": \"kit\", \"description\": \"Kit\"}\n",
+        )
+        .unwrap();
+        std::fs::write(bundle.join("rules/GEMINI.md"), "From GEMINI.md.\n").unwrap();
+        let read = |root: &Path| read_plugins(root, &ANTIGRAVITY_PLUGINS, &|_| None).unwrap();
+        let plugins = read(tmp.path());
+        assert_eq!(plugins.len(), 1, "{plugins:?}");
+        assert_eq!(plugins[0].instructions, "From GEMINI.md.");
+        assert!(plugins[0].rules.is_empty());
+
+        std::fs::write(bundle.join("rules/AGENTS.md"), "From AGENTS.md.\n").unwrap();
+        assert_eq!(read(tmp.path())[0].instructions, "From AGENTS.md.");
     }
 
     #[test]
