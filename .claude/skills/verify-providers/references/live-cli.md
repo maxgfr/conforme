@@ -73,7 +73,7 @@ the commands for the user to run, unless its checks are read-only.
   - `copilot mcp list`: the servers of `.github/mcp.json` (Copilot CLI ignores
     `.vscode/mcp.json`).
   - `copilot skill list` (under "Project skills") and `copilot instruction list`.
-- **Cursor** (`cursor-agent`, `brew install --cask cursor-cli`; uninstall it
+- **Grok Build** (`cursor-agent`, `brew install --cask cursor-cli`; uninstall it
   after; with `CURSOR_CONFIG_DIR=<tmp>`): `cursor-agent mcp list` lists the project
   servers (a new one waits for approval, which is fine). Skills and agents have
   no listing command: check the files.

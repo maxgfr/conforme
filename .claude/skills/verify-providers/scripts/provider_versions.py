@@ -10,7 +10,7 @@ Usage:
 Homebrew, GitHub releases, VS Code's update API) and prints one row per
 `docs/providers/<tool>.md`: CURRENT when each latest version already appears in
 the line, STALE when one does not, MANUAL for a version no registry publishes
-(Cursor, Devin, Kiro: read their changelog, the URL is printed), ERROR when a
+(Grok Build, Devin, Kiro: read their changelog, the URL is printed), ERROR when a
 fetch failed. It exits 1 when any row is STALE or ERROR, so the audit knows
 which providers moved since the last run.
 
@@ -90,7 +90,7 @@ PROVIDERS = {
         {"cli": npm("@github/copilot"), "vscode": vscode},
         "Copilot CLI {cli} and VS Code {vscode}",
     ),
-    "cursor": ("https://cursor.com/docs/release-notes, https://docs.grok.com/build/overview#update", None),
+    "grok": ("https://cursor.com/docs/release-notes, https://docs.grok.com/build/overview#update", None),
     "deepseek": (
         {"harness": github("deepseek-ai/deepseek-harness", tag=r"(dsh-)?v\d", prerelease=True)},
         "DeepSeek Harness v{harness}",

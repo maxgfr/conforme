@@ -17,7 +17,7 @@ fn create_project_with_tools(agents_md: &str, tools: &[&str]) -> TempDir {
     let dir = create_project(agents_md);
     for tool in tools {
         match *tool {
-            "cursor" => fs::create_dir_all(dir.path().join(".cursor")).unwrap(),
+            "grok" => fs::create_dir_all(dir.path().join(".cursor")).unwrap(),
             "claude" => fs::create_dir_all(dir.path().join(".claude")).unwrap(),
             "devin" => fs::create_dir_all(dir.path().join(".devin")).unwrap(),
             "copilot" => {
@@ -130,7 +130,7 @@ Use TypeScript.
 
 Use strict mode.
 "#;
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -248,7 +248,7 @@ Use type hints.
 #[test]
 fn test_sync_dry_run_no_changes() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync", "--dry-run"])
@@ -263,16 +263,10 @@ fn test_sync_dry_run_no_changes() {
 #[test]
 fn test_sync_only_flag() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor", "devin"]);
+    let dir = create_project_with_tools(agents_md, &["grok", "devin"]);
 
     conforme()
-        .args([
-            "-C",
-            dir.path().to_str().unwrap(),
-            "sync",
-            "--only",
-            "cursor",
-        ])
+        .args(["-C", dir.path().to_str().unwrap(), "sync", "--only", "grok"])
         .assert()
         .success();
 
@@ -285,7 +279,7 @@ fn test_sync_only_flag() {
 #[test]
 fn test_sync_idempotent() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     // First sync
     conforme()
@@ -318,7 +312,7 @@ fn test_check_requires_source() {
 #[test]
 fn test_check_in_sync_exits_0() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     // Sync first
     conforme()
@@ -337,7 +331,7 @@ fn test_check_in_sync_exits_0() {
 #[test]
 fn test_check_out_of_sync_exits_1() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     // Sync first
     conforme()
@@ -365,7 +359,7 @@ fn test_check_out_of_sync_exits_1() {
 #[test]
 fn test_status_shows_tools() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "status"])
@@ -373,7 +367,7 @@ fn test_status_shows_tools() {
         .success()
         .stdout(
             predicate::str::contains("AGENTS.md")
-                .and(predicate::str::contains("Cursor"))
+                .and(predicate::str::contains("Grok Build"))
                 .and(predicate::str::contains("Claude Code")),
         );
 }
@@ -401,7 +395,7 @@ Global rules.
 
 Use React best practices.
 "#;
-    let dir = create_project_with_tools(agents_md, &["cursor", "claude", "devin", "copilot"]);
+    let dir = create_project_with_tools(agents_md, &["grok", "claude", "devin", "copilot"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -499,8 +493,8 @@ fn test_sync_every_tool() {
     let dir = create_project_with_tools(
         agents_md,
         &[
-            "cursor", "claude", "devin", "copilot", "codex", "opencode", "zoocode", "gemini",
-            "zed", "kiro", "deepseek", "vibe", "kilo",
+            "grok", "claude", "devin", "copilot", "codex", "opencode", "zoocode", "gemini", "zed",
+            "kiro", "deepseek", "vibe", "kilo",
         ],
     );
 
@@ -664,7 +658,7 @@ Review all changes for bugs.
 #[test]
 fn test_remove_deletes_tool_files() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor", "devin"]);
+    let dir = create_project_with_tools(agents_md, &["grok", "devin"]);
 
     // Sync first
     conforme()
@@ -677,7 +671,7 @@ fn test_remove_deletes_tool_files() {
 
     // Remove cursor only
     conforme()
-        .args(["-C", dir.path().to_str().unwrap(), "remove", "cursor"])
+        .args(["-C", dir.path().to_str().unwrap(), "remove", "grok"])
         .assert()
         .success()
         .stdout(predicate::str::contains("removed"));
@@ -694,14 +688,14 @@ fn test_remove_leaves_no_empty_tool_directory_behind() {
     // pre-commit `check`) wrote back or demanded what `remove` deleted.
     let agents_md =
         "# Instructions\nHello.\n\n## Skill: deploy\n<!-- description: Deploy -->\nRun deploy.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor", "devin"]);
+    let dir = create_project_with_tools(agents_md, &["grok", "devin"]);
     let root = dir.path().to_str().unwrap();
 
     conforme().args(["-C", root, "sync"]).assert().success();
     assert!(dir.path().join(".cursor/skills/deploy/SKILL.md").exists());
 
     conforme()
-        .args(["-C", root, "remove", "cursor"])
+        .args(["-C", root, "remove", "grok"])
         .assert()
         .success();
 
@@ -716,12 +710,12 @@ fn test_remove_says_how_to_stop_a_tool_still_detected() {
     // the next sync writes its files back unless it is excluded.
     let agents_md =
         "# Instructions\nHello.\n\n## MCP: fs\n<!-- command: npx -->\n<!-- args: -y, fs -->\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
     let root = dir.path().to_str().unwrap();
 
     conforme().args(["-C", root, "sync"]).assert().success();
     conforme()
-        .args(["-C", root, "remove", "cursor"])
+        .args(["-C", root, "remove", "grok"])
         .assert()
         .success()
         .stdout(predicate::str::contains("exclude"));
@@ -733,11 +727,11 @@ fn test_remove_says_how_to_stop_a_tool_still_detected() {
 #[test]
 fn test_remove_no_files() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     // Remove without syncing first — no files to remove
     conforme()
-        .args(["-C", dir.path().to_str().unwrap(), "remove", "cursor"])
+        .args(["-C", dir.path().to_str().unwrap(), "remove", "grok"])
         .assert()
         .success()
         .stdout(predicate::str::contains("No files to remove"));
@@ -749,7 +743,7 @@ fn test_remove_no_files() {
 fn test_help_ai() {
     conforme().arg("help-ai").assert().success().stdout(
         predicate::str::contains("Claude Code")
-            .and(predicate::str::contains("Cursor"))
+            .and(predicate::str::contains("Grok Build"))
             .and(predicate::str::contains("Devin Desktop"))
             .and(predicate::str::contains("Kiro"))
             .and(predicate::str::contains("Mistral Vibe"))
@@ -1178,7 +1172,7 @@ fn test_migrate_from_codex_preserves_shared_config() {
             "--source",
             "codex",
             "--output",
-            "cursor",
+            "grok",
         ])
         .assert()
         .success();
@@ -1204,13 +1198,7 @@ fn test_sync_from_flag_override() {
     .unwrap();
 
     conforme()
-        .args([
-            "-C",
-            dir.path().to_str().unwrap(),
-            "sync",
-            "--from",
-            "cursor",
-        ])
+        .args(["-C", dir.path().to_str().unwrap(), "sync", "--from", "grok"])
         .assert()
         .success();
 
@@ -1227,7 +1215,7 @@ fn test_sync_from_flag_override() {
 fn test_orphan_cleanup_on_rule_rename() {
     let agents_v1 =
         "# Instructions\nHello.\n\n## Rule: OldRule\n<!-- activation: always -->\n\nOld content.\n";
-    let dir = create_project_with_tools(agents_v1, &["cursor"]);
+    let dir = create_project_with_tools(agents_v1, &["grok"]);
 
     // First sync creates oldrule.mdc
     conforme()
@@ -1254,7 +1242,7 @@ fn test_orphan_cleanup_on_rule_rename() {
 fn test_no_clean_flag_keeps_orphans() {
     let agents_v1 =
         "# Instructions\nHello.\n\n## Rule: OldRule\n<!-- activation: always -->\n\nOld.\n";
-    let dir = create_project_with_tools(agents_v1, &["cursor"]);
+    let dir = create_project_with_tools(agents_v1, &["grok"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -1280,7 +1268,7 @@ fn test_no_clean_flag_keeps_orphans() {
 #[test]
 fn test_diff_no_changes() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -1297,7 +1285,7 @@ fn test_diff_no_changes() {
 #[test]
 fn test_diff_shows_changes() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -1311,7 +1299,7 @@ fn test_diff_shows_changes() {
         .args(["-C", dir.path().to_str().unwrap(), "diff"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Cursor"));
+        .stdout(predicate::str::contains("Grok Build"));
 }
 
 // ===== Add command =====
@@ -1345,7 +1333,7 @@ fn test_add_refuses_when_agents_md_is_regenerated_from_a_tool() {
     // the added rule.
     let dir = TempDir::new().unwrap();
     let root = dir.path();
-    fs::write(root.join(".conformerc.toml"), "source = \"cursor\"\n").unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"grok\"\n").unwrap();
     fs::write(root.join("AGENTS.md"), "Generated.\n").unwrap();
 
     run(
@@ -1353,7 +1341,7 @@ fn test_add_refuses_when_agents_md_is_regenerated_from_a_tool() {
         &["add", "rule", "TypeScript", "--activation", "always"],
     )
     .failure()
-    .stderr(predicate::str::contains("cursor"));
+    .stderr(predicate::str::contains("grok"));
     assert_eq!(
         fs::read_to_string(root.join("AGENTS.md")).unwrap(),
         "Generated.\n"
@@ -1422,7 +1410,7 @@ fn test_add_skill() {
 #[test]
 fn test_sync_fails_on_duplicate_rule_names() {
     let agents_md = "# Test\n\n## Rule: Same\n<!-- activation: always -->\nA.\n\n## Rule: Same\n<!-- activation: always -->\nB.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -1436,7 +1424,7 @@ fn test_sync_fails_on_duplicate_rule_names() {
 #[test]
 fn test_conformerc_exclude() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor", "devin"]);
+    let dir = create_project_with_tools(agents_md, &["grok", "devin"]);
 
     // Exclude devin
     fs::write(
@@ -1459,10 +1447,10 @@ fn test_conformerc_exclude() {
 #[test]
 fn test_conformerc_only() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor", "devin", "claude"]);
+    let dir = create_project_with_tools(agents_md, &["grok", "devin", "claude"]);
 
     // Only sync to cursor
-    fs::write(dir.path().join(".conformerc.toml"), "only = [\"cursor\"]\n").unwrap();
+    fs::write(dir.path().join(".conformerc.toml"), "only = [\"grok\"]\n").unwrap();
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -1513,7 +1501,7 @@ Review all changes for bugs.
     let dir = create_project_with_tools(
         agents_md,
         &[
-            "cursor", "claude", "devin", "copilot", "kiro", "zoocode", "gemini", "zed",
+            "grok", "claude", "devin", "copilot", "kiro", "zoocode", "gemini", "zed",
         ],
     );
 
@@ -1691,14 +1679,14 @@ fn test_add_then_sync_round_trip() {
 #[test]
 fn test_status_shows_configured_source() {
     let agents_md = "# Test\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
-    fs::write(dir.path().join(".conformerc.toml"), "source = \"cursor\"\n").unwrap();
+    let dir = create_project_with_tools(agents_md, &["grok"]);
+    fs::write(dir.path().join(".conformerc.toml"), "source = \"grok\"\n").unwrap();
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "status"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("cursor"));
+        .stdout(predicate::str::contains("grok"));
 }
 
 // ===== Migrate =====
@@ -1755,7 +1743,7 @@ fn test_migrate_gemini_to_cursor() {
             "--source",
             "gemini",
             "--output",
-            "cursor",
+            "grok",
         ])
         .assert()
         .success()
@@ -2055,7 +2043,7 @@ fn test_migrate_unknown_source_fails() {
             "--source",
             "nonexistent",
             "--output",
-            "cursor",
+            "grok",
         ])
         .assert()
         .failure()
@@ -2096,7 +2084,7 @@ fn test_migrate_source_not_detected_fails() {
             "--source",
             "gemini",
             "--output",
-            "cursor",
+            "grok",
         ])
         .assert()
         .failure()
@@ -2200,7 +2188,7 @@ fn test_sync_keeps_kiro_per_server_state_and_remove_keeps_the_file() {
 
 #[test]
 fn test_sync_keeps_claude_and_cursor_per_server_settings() {
-    let dir = create_project_with_tools(MCP_AGENTS_MD, &["claude", "cursor"]);
+    let dir = create_project_with_tools(MCP_AGENTS_MD, &["claude", "grok"]);
     fs::write(
         dir.path().join(".mcp.json"),
         r#"{"mcpServers": {"fs": {"command": "old", "timeout": 30000}}}"#,
@@ -2262,7 +2250,7 @@ Review.
 fn test_sync_without_source_servers_keeps_hand_written_mcp() {
     // A project that syncs only rules with conforme keeps its MCP servers in
     // each tool by hand: with no server in the source, they must survive.
-    let dir = create_project_with_tools("# Instructions\nBe helpful.\n", &["zed", "cursor"]);
+    let dir = create_project_with_tools("# Instructions\nBe helpful.\n", &["zed", "grok"]);
     let settings = dir.path().join(".zed/settings.json");
     fs::create_dir_all(settings.parent().unwrap()).unwrap();
     let zed = r#"{"theme": "One Dark", "context_servers": {"fs": {"command": "npx"}}}"#;
@@ -2355,7 +2343,7 @@ Review.
 <!-- headers: Authorization=Bearer ${API_KEY} -->
 "#;
     let tools = [
-        "claude", "cursor", "devin", "copilot", "codex", "opencode", "zoocode", "gemini", "zed",
+        "claude", "grok", "devin", "copilot", "codex", "opencode", "zoocode", "gemini", "zed",
         "kiro", "deepseek", "vibe", "kilo",
     ];
     for source in conforme::adapters::all_adapters() {
@@ -2409,7 +2397,7 @@ fn test_old_windsurf_id_is_an_error_not_silently_ignored() {
         vec!["sync", "--from", "windsurf"],
         vec!["sync", "--only", "windsurf"],
         vec!["remove", "windsurf"],
-        vec!["migrate", "--source", "windsurf", "--output", "cursor"],
+        vec!["migrate", "--source", "windsurf", "--output", "grok"],
     ] {
         conforme()
             .arg("-C")
@@ -2643,7 +2631,7 @@ fn test_check_status_diff_and_gitignore_respect_exclude() {
     fs::create_dir_all(root.join(".kiro")).unwrap();
     fs::write(
         root.join(".conformerc.toml"),
-        "exclude = [\"kiro\", \"cursor\"]\n",
+        "exclude = [\"kiro\", \"grok\"]\n",
     )
     .unwrap();
     fs::write(root.join(".cursor/rules/mine.mdc"), "Hand-written.\n").unwrap();
@@ -3583,18 +3571,18 @@ fn test_source_changed_after_migrate_is_accepted() {
             "--source",
             "claude",
             "--output",
-            "cursor",
+            "grok",
         ])
         .assert()
         .success();
-    fs::write(root.join(".conformerc.toml"), "source = \"cursor\"\n").unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"grok\"\n").unwrap();
     conforme()
         .args(["-C", root.to_str().unwrap(), "sync"])
         .assert()
         .success();
     assert!(fs::read_to_string(root.join("AGENTS.md"))
         .unwrap()
-        .starts_with("<!-- Generated by conforme from cursor"));
+        .starts_with("<!-- Generated by conforme from grok"));
 }
 
 #[test]
@@ -3991,7 +3979,7 @@ fn test_sync_refuses_to_replace_a_hand_written_agents_md() {
         "---\nalwaysApply: true\n---\n\nRule a.\n",
     )
     .unwrap();
-    fs::write(root.join(".conformerc.toml"), "source = \"cursor\"\n").unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"grok\"\n").unwrap();
     fs::write(root.join("AGENTS.md"), "Hand written precious.\n").unwrap();
     run(root, &["sync"])
         .failure()
@@ -4029,7 +4017,7 @@ fn test_symlink_loop_in_rules_dir_does_not_hang_or_crash() {
     std::os::unix::fs::symlink(root.join(".cursor/rules"), root.join(".cursor/rules/loop"))
         .unwrap();
     fs::create_dir_all(root.join(".claude")).unwrap();
-    run(root, &["sync", "--from", "cursor"]).success();
+    run(root, &["sync", "--from", "grok"]).success();
     assert!(fs::read_to_string(root.join("CLAUDE.md"))
         .unwrap()
         .contains("Rule a."));
@@ -4053,11 +4041,7 @@ fn test_symlink_migrate_never_deletes_outside_the_project() {
     )
     .unwrap();
     std::os::unix::fs::symlink(outside.path(), root.join(".cursor/rules/ext")).unwrap();
-    run(
-        root,
-        &["migrate", "--source", "cursor", "--output", "claude"],
-    )
-    .success();
+    run(root, &["migrate", "--source", "grok", "--output", "claude"]).success();
     assert!(outside.path().join("shared.mdc").exists());
 }
 
@@ -4183,7 +4167,7 @@ fn test_frontmatter_cursor_unquoted_glob_is_read() {
     .unwrap();
     fs::write(root.join(".cursor/rules/short.mdc"), "Rx\n").unwrap();
     fs::create_dir_all(root.join(".claude")).unwrap();
-    run(root, &["sync", "--from", "cursor"]).success();
+    run(root, &["sync", "--from", "grok"]).success();
     let ts = fs::read_to_string(root.join(".claude/rules/ts.md")).unwrap();
     assert!(ts.contains("**/*.ts"), "{ts}");
     assert!(ts.contains("Strict TS."), "{ts}");
@@ -4203,7 +4187,7 @@ fn test_frontmatter_read_error_names_the_file() {
         "---\nalwaysApply: true\n[[[ not yaml\n---\nx\n",
     )
     .unwrap();
-    run(root, &["sync", "--from", "cursor"])
+    run(root, &["sync", "--from", "grok"])
         .failure()
         .stderr(predicate::str::contains("bad.mdc"));
 }
@@ -4236,7 +4220,7 @@ fn test_bom_and_crlf_in_a_source_do_not_leak() {
 
 #[test]
 fn test_crlf_only_difference_is_in_sync() {
-    let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["cursor"]);
+    let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["grok"]);
     let root = dir.path();
     run(root, &["sync"]).success();
     let path = root.join(".cursor/rules/general.mdc");
@@ -4258,7 +4242,7 @@ fn test_conformerc_errors_stop_every_command() {
         ("only = [\"cursr\"]\n", "cursr"),
         ("source = \n", ".conformerc.toml"),
     ] {
-        let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["cursor", "zed"]);
+        let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["grok", "zed"]);
         let root = dir.path();
         fs::write(root.join(".conformerc.toml"), text).unwrap();
         for args in [
@@ -4280,9 +4264,9 @@ fn test_conformerc_errors_stop_every_command() {
 
 #[test]
 fn test_conformerc_gitignore_counts_selected_tools_and_is_idempotent() {
-    let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["cursor", "zed"]);
+    let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["grok", "zed"]);
     let root = dir.path();
-    fs::write(root.join(".conformerc.toml"), "only = [\"cursor\"]\n").unwrap();
+    fs::write(root.join(".conformerc.toml"), "only = [\"grok\"]\n").unwrap();
     run(root, &["gitignore", "install"])
         .success()
         .stdout(predicate::str::contains("1 generated tool config(s)"));
@@ -4293,7 +4277,7 @@ fn test_conformerc_gitignore_counts_selected_tools_and_is_idempotent() {
 
 #[test]
 fn test_dry_run_lists_orphans_and_agents_md() {
-    let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["cursor"]);
+    let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["grok"]);
     let root = dir.path();
     run(root, &["sync"]).success();
     fs::write(
@@ -4318,8 +4302,7 @@ fn test_dry_run_lists_orphans_and_agents_md() {
 
 #[test]
 fn test_diff_validates_and_refuses_a_switched_source() {
-    let dir =
-        create_project_with_tools("# Rules\n\n## Rule: a\nA.\n\n## Rule: a\nB.\n", &["cursor"]);
+    let dir = create_project_with_tools("# Rules\n\n## Rule: a\nA.\n\n## Rule: a\nB.\n", &["grok"]);
     run(dir.path(), &["diff"])
         .failure()
         .stderr(predicate::str::contains("Validation failed"));
@@ -4330,7 +4313,7 @@ fn test_diff_validates_and_refuses_a_switched_source() {
     fs::create_dir_all(root.join(".cursor/rules")).unwrap();
     fs::write(root.join(".conformerc.toml"), "source = \"claude\"\n").unwrap();
     run(root, &["sync"]).success();
-    run(root, &["diff", "--from", "cursor"])
+    run(root, &["diff", "--from", "grok"])
         .failure()
         .stderr(predicate::str::contains("generated from"));
 }
@@ -4346,7 +4329,7 @@ fn test_status_reports_read_errors_and_empty_sources() {
     )
     .unwrap();
     fs::create_dir_all(root.join(".claude")).unwrap();
-    fs::write(root.join(".conformerc.toml"), "source = \"cursor\"\n").unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"grok\"\n").unwrap();
     run(root, &["status"])
         .success()
         .stdout(predicate::str::contains("bad.mdc"))
@@ -4362,7 +4345,7 @@ fn test_status_reports_read_errors_and_empty_sources() {
 #[test]
 fn test_sync_continues_past_an_unparsable_settings_file() {
     let agents_md = "# Rules\n\nBe careful.\n\n## MCP: on\n<!-- command: y -->\n";
-    let dir = create_project_with_tools(agents_md, &["cursor", "kiro"]);
+    let dir = create_project_with_tools(agents_md, &["grok", "kiro"]);
     let root = dir.path();
     fs::write(root.join(".cursor/mcp.json"), "{ broken").unwrap();
     run(root, &["sync"])
@@ -4379,7 +4362,7 @@ fn test_sync_continues_past_an_unparsable_settings_file() {
 #[test]
 fn test_sync_fails_when_an_orphan_cannot_be_removed() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["cursor"]);
+    let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["grok"]);
     let root = dir.path();
     run(root, &["sync"]).success();
     let rules = root.join(".cursor/rules");
@@ -4413,15 +4396,12 @@ fn test_migrate_finishes_the_switch() {
     .unwrap();
     fs::write(
         root.join(".conformerc.toml"),
-        "# my config\nsource = \"cursor\" # the tool we use\nclean = true\n",
+        "# my config\nsource = \"grok\" # the tool we use\nclean = true\n",
     )
     .unwrap();
-    run(
-        root,
-        &["migrate", "--source", "cursor", "--output", "claude"],
-    )
-    .success()
-    .stdout(predicate::str::contains("exclude"));
+    run(root, &["migrate", "--source", "grok", "--output", "claude"])
+        .success()
+        .stdout(predicate::str::contains("exclude"));
     assert!(!root.join(".cursor/rules").exists());
     let rc = fs::read_to_string(root.join(".conformerc.toml")).unwrap();
     assert!(rc.contains("# my config"), "{rc}");
@@ -4472,7 +4452,7 @@ fn test_dir_that_does_not_exist_fails_clearly() {
 #[cfg(unix)]
 #[test]
 fn test_dir_status_into_a_closed_pipe_does_not_panic() {
-    let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["cursor", "claude", "kiro"]);
+    let dir = create_project_with_tools("# Rules\n\nBe careful.\n", &["grok", "claude", "kiro"]);
     let bin = assert_cmd::cargo::cargo_bin("conforme");
     let output = std::process::Command::new("sh")
         .arg("-c")
@@ -4521,13 +4501,9 @@ fn test_migrate_leaves_no_empty_directory_behind() {
     )
     .unwrap();
     fs::create_dir_all(root.join(".cursor")).unwrap();
-    run(
-        root,
-        &["migrate", "--source", "claude", "--output", "cursor"],
-    )
-    .success();
+    run(root, &["migrate", "--source", "claude", "--output", "grok"]).success();
     assert!(!root.join(".claude").exists());
-    run(root, &["sync", "--from", "cursor"]).success();
+    run(root, &["sync", "--from", "grok"]).success();
     assert!(!root.join(".claude").exists());
 }
 
@@ -4609,7 +4585,7 @@ fn test_migrate_keeps_nested_files_the_source_does_not_read() {
     fs::write(&skill_notes, "Not a skill.\n").unwrap();
     fs::create_dir_all(root.join(".cursor")).unwrap();
 
-    migrate(root, "kiro", "cursor");
+    migrate(root, "kiro", "grok");
 
     assert!(!root.join(".kiro/steering/general.md").exists());
     assert_eq!(
@@ -4821,7 +4797,7 @@ fn test_migrate_moves_nested_skills_only_from_tools_that_read_them() {
     let nested = "---\nname: nested\ndescription: Nested\n---\n\nNested skill.\n";
     for (source, source_dir, output, nested_is_read) in [
         ("kiro", ".kiro", "claude", false),
-        ("cursor", ".cursor", "claude", true),
+        ("grok", ".cursor", "claude", true),
     ] {
         let dir = TempDir::new().unwrap();
         let root = dir.path();
@@ -5005,7 +4981,7 @@ fn test_remove_never_deletes_the_source_through_a_linked_directory() {
         .success();
 
     conforme()
-        .args(["-C", root.to_str().unwrap(), "remove", "cursor", "kiro"])
+        .args(["-C", root.to_str().unwrap(), "remove", "grok", "kiro"])
         .assert()
         .success();
 
@@ -5080,7 +5056,7 @@ fn test_migrate_clears_a_skill_folder_but_not_a_skill_nested_in_it() {
     fs::write(folder.join("sub/data.txt"), "data\n").unwrap();
     fs::create_dir_all(root.join(".kiro")).unwrap();
 
-    migrate(root, "cursor", "kiro");
+    migrate(root, "grok", "kiro");
 
     assert!(root.join(".kiro/skills/deploy/SKILL.md").exists());
     assert!(!root.join(".kiro/skills/sub").exists());
@@ -5144,7 +5120,7 @@ fn test_migrate_and_remove_keep_files_a_staying_tool_reads_through_its_link() {
     let root = dir.path();
     fs::create_dir_all(root.join(".cursor")).unwrap();
     std::os::unix::fs::symlink("../.claude/skills", root.join(".cursor/skills")).unwrap();
-    migrate(root, "claude", "cursor");
+    migrate(root, "claude", "grok");
     assert!(root.join(skill).exists());
     assert!(root.join(".cursor/rules/ts.mdc").exists());
 
@@ -5399,7 +5375,7 @@ fn test_two_targets_sharing_a_directory_through_a_link_converge() {
     fs::create_dir_all(root.join(".claude/rules")).unwrap();
     fs::create_dir_all(root.join(".kiro")).unwrap();
     std::os::unix::fs::symlink("../.claude/rules", root.join(".kiro/steering")).unwrap();
-    fs::write(root.join(".conformerc.toml"), "source = \"cursor\"\n").unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"grok\"\n").unwrap();
 
     conforme()
         .args(["-C", root.to_str().unwrap(), "sync"])
@@ -5434,7 +5410,7 @@ fn test_migrate_never_deletes_outside_the_project_through_a_link() {
     fs::write(root.join("CLAUDE.md"), "Be helpful.\n").unwrap();
     std::os::unix::fs::symlink(&shared, root.join(".claude/skills")).unwrap();
 
-    migrate(root, "claude", "cursor");
+    migrate(root, "claude", "grok");
 
     assert!(root.join(".cursor/skills/deploy/SKILL.md").exists());
     assert_eq!(
@@ -5458,7 +5434,7 @@ fn test_migrate_never_deletes_outside_the_project_through_a_link() {
         .assert()
         .success();
     conforme()
-        .args(["-C", root.to_str().unwrap(), "remove", "cursor"])
+        .args(["-C", root.to_str().unwrap(), "remove", "grok"])
         .assert()
         .success();
     assert!(shared.join("deploy/SKILL.md").exists());
@@ -5477,7 +5453,7 @@ fn test_migrate_removes_an_agents_md_link_left_dangling() {
     std::os::unix::fs::symlink("CLAUDE.md", root.join("AGENTS.md")).unwrap();
     fs::write(root.join(".conformerc.toml"), "source = \"claude\"\n").unwrap();
 
-    migrate(root, "claude", "cursor");
+    migrate(root, "claude", "grok");
 
     assert!(fs::symlink_metadata(root.join("AGENTS.md")).is_err());
     for _ in 0..2 {
@@ -5545,7 +5521,7 @@ fn test_migrate_with_a_source_file_that_is_a_link_keeps_other_links() {
     std::os::unix::fs::symlink("AGENTS.md", root.join("NOTES.md")).unwrap();
     fs::write(root.join(".conformerc.toml"), "source = \"claude\"\n").unwrap();
 
-    migrate(root, "claude", "cursor");
+    migrate(root, "claude", "grok");
 
     assert!(root.join(".cursor/rules/ts.mdc").exists());
     assert_eq!(
@@ -5628,7 +5604,7 @@ fn test_a_carried_section_moves_to_the_next_output_that_holds_it() {
         .success();
     fs::create_dir_all(root.join(".cursor")).unwrap();
 
-    migrate(root, "zed", "cursor");
+    migrate(root, "zed", "grok");
     conforme()
         .args(["-C", root.to_str().unwrap(), "sync"])
         .assert()
@@ -5663,7 +5639,7 @@ fn test_a_target_file_linked_to_another_tools_file_is_left_to_that_tool() {
     fs::create_dir_all(root.join(".gemini")).unwrap();
     fs::write(root.join("CLAUDE.md"), "Old.\n").unwrap();
     std::os::unix::fs::symlink("CLAUDE.md", root.join("GEMINI.md")).unwrap();
-    fs::write(root.join(".conformerc.toml"), "source = \"cursor\"\n").unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"grok\"\n").unwrap();
 
     conforme()
         .args(["-C", root.to_str().unwrap(), "sync"])
@@ -5707,7 +5683,7 @@ fn test_migrate_removes_a_source_rule_link_into_a_staying_tool() {
     .unwrap();
     fs::write(root.join(".conformerc.toml"), "source = \"claude\"\n").unwrap();
 
-    migrate(root, "claude", "cursor");
+    migrate(root, "claude", "grok");
     for _ in 0..2 {
         conforme()
             .args(["-C", root.to_str().unwrap(), "sync"])
@@ -5759,7 +5735,7 @@ fn test_a_target_file_linked_to_a_file_no_tool_writes_is_written_through() {
     // gets its servers through the link.
     let dir = create_project_with_tools(
         "# Instructions\nBe helpful.\n\n## MCP: fs\n<!-- command: npx -->\n",
-        &["cursor"],
+        &["grok"],
     );
     let root = dir.path();
     fs::write(root.join(".mcp.json"), "{ \"mcpServers\": {} }\n").unwrap();
@@ -5796,7 +5772,7 @@ fn test_a_file_another_target_reaches_through_its_link_is_not_an_orphan() {
         root.join(".kiro/steering/security.md"),
     )
     .unwrap();
-    fs::write(root.join(".conformerc.toml"), "source = \"cursor\"\n").unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"grok\"\n").unwrap();
 
     for _ in 0..3 {
         conforme()
@@ -5883,7 +5859,7 @@ fn test_a_tool_file_linked_into_another_tools_directory_converges() {
         root.join(".github/copilot-instructions.md"),
     )
     .unwrap();
-    fs::write(root.join(".conformerc.toml"), "source = \"cursor\"\n").unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"grok\"\n").unwrap();
 
     for _ in 0..3 {
         conforme()
@@ -5935,7 +5911,7 @@ Review the diff for bugs.
 /// under their names, and a second sync changes nothing.
 #[test]
 fn test_plugin_content_reaches_every_tool() {
-    let dir = create_project_with_tools(PLUGIN_AGENTS_MD, &["claude", "cursor", "codex"]);
+    let dir = create_project_with_tools(PLUGIN_AGENTS_MD, &["claude", "grok", "codex"]);
     let root = dir.path();
 
     conforme()
@@ -6003,7 +5979,7 @@ fn test_plugin_content_reaches_every_tool() {
 /// plugin.
 #[test]
 fn test_add_plugin_and_its_components() {
-    let dir = create_project_with_tools("# Instructions\nHi.\n", &["cursor"]);
+    let dir = create_project_with_tools("# Instructions\nHi.\n", &["grok"]);
     let root = dir.path().to_str().unwrap();
     conforme()
         .args(["-C", root, "add", "plugin", "kit", "--description", "Kit"])
@@ -6079,7 +6055,7 @@ fn test_hand_written_agents_md_with_a_plugin_is_not_replaced() {
 /// source, it carries them to the other tools.
 #[test]
 fn test_native_agents_md_reader_carries_plugins() {
-    let dir = create_project_with_tools(PLUGIN_AGENTS_MD, &["codex", "cursor"]);
+    let dir = create_project_with_tools(PLUGIN_AGENTS_MD, &["codex", "grok"]);
     let root = dir.path();
     fs::write(root.join(".conformerc.toml"), "source = \"codex\"\n").unwrap();
 
@@ -6311,7 +6287,7 @@ fn test_migrate_keeps_the_source_bundle() {
             "--source",
             "claude",
             "--output",
-            "cursor",
+            "grok",
         ])
         .assert()
         .success();
@@ -6572,7 +6548,7 @@ fn test_marketplace_plugins_reach_copilot_and_codex() {
             "codex plugin marketplace add acme/tools",
         ))
         .stderr(predicate::str::contains(
-            "Cursor has no project setting that enables a marketplace plugin",
+            "Grok Build has no project setting that enables a marketplace plugin",
         ));
 
     let copilot: serde_json::Value = serde_json::from_str(
@@ -6689,7 +6665,7 @@ fn test_project_hooks_reach_each_tool() {
         .assert()
         .success()
         .stderr(predicate::str::contains(
-            "Cursor does not get the project's hooks: it loads Claude Code's",
+            "Grok Build does not get the project's hooks: it loads Claude Code's",
         ))
         .stderr(predicate::str::contains("its hooks run in Vibe"));
 
@@ -6861,10 +6837,10 @@ fn test_migrate_keeps_agents_the_output_cannot_hold() {
     )
     .unwrap();
     cli(&["sync"]);
-    cli(&["migrate", "--source", "claude", "--output", "cursor"]);
+    cli(&["migrate", "--source", "claude", "--output", "grok"]);
     cli(&["sync"]);
 
-    cli(&["migrate", "--source", "cursor", "--output", "devin"])
+    cli(&["migrate", "--source", "grok", "--output", "devin"])
         .stdout(predicate::str::contains("AGENTS.md: kept agent reviewer"));
     cli(&["sync"]);
     let agents_md = fs::read_to_string(root.join("AGENTS.md")).unwrap();

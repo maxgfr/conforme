@@ -111,7 +111,7 @@ fn codex_warnings(root: &std::path::Path, config: &NormalizedConfig) -> Vec<Stri
 
 fn setup_tool(dir: &TempDir, tool: &str) {
     match tool {
-        "cursor" => fs::create_dir_all(dir.path().join(".cursor")).unwrap(),
+        "grok" => fs::create_dir_all(dir.path().join(".cursor")).unwrap(),
         "claude" => fs::create_dir_all(dir.path().join(".claude")).unwrap(),
         "devin" => fs::create_dir_all(dir.path().join(".devin")).unwrap(),
         "copilot" => {
@@ -130,9 +130,9 @@ fn setup_tool(dir: &TempDir, tool: &str) {
 
 #[test]
 fn test_roundtrip_cursor() {
-    let adapter = conforme::adapters::cursor::CursorAdapter;
+    let adapter = conforme::adapters::grok::GrokAdapter;
     let dir = TempDir::new().unwrap();
-    setup_tool(&dir, "cursor");
+    setup_tool(&dir, "grok");
 
     let config = roundtrip_config();
     adapter.write(dir.path(), &config).unwrap();
@@ -278,9 +278,9 @@ fn test_roundtrip_claude_agent_color() {
 
 #[test]
 fn test_roundtrip_cursor_skills() {
-    let adapter = conforme::adapters::cursor::CursorAdapter;
+    let adapter = conforme::adapters::grok::GrokAdapter;
     let dir = TempDir::new().unwrap();
-    setup_tool(&dir, "cursor");
+    setup_tool(&dir, "grok");
 
     adapter.write(dir.path(), &rich_config()).unwrap();
     let read_config = adapter.read(dir.path()).unwrap();
@@ -776,7 +776,7 @@ fn test_sse_survives_where_the_tool_can_hold_it() {
             .find(|s| s.name == "s")
             .unwrap_or_else(|| panic!("{}: server s was not read back", adapter.id()));
         match adapter.id() {
-            "claude" | "cursor" | "copilot" | "zoocode" | "gemini" | "devin" => {
+            "claude" | "grok" | "copilot" | "zoocode" | "gemini" | "devin" => {
                 assert!(
                     matches!(&server.transport, McpTransport::Sse { url, .. } if url == URL),
                     "{}: expected SSE, got {:?}",
@@ -968,9 +968,9 @@ fn test_roundtrip_codex_agents() {
 // Test that sync → check is consistent (idempotency through the trait)
 #[test]
 fn test_write_then_generate_matches() {
-    let adapter = conforme::adapters::cursor::CursorAdapter;
+    let adapter = conforme::adapters::grok::GrokAdapter;
     let dir = TempDir::new().unwrap();
-    setup_tool(&dir, "cursor");
+    setup_tool(&dir, "grok");
 
     let config = roundtrip_config();
 
@@ -1066,7 +1066,7 @@ fn test_claude_prefers_root_claude_md_when_both_exist() {
 
 #[test]
 fn test_cursor_reads_nested_rules() {
-    let adapter = conforme::adapters::cursor::CursorAdapter;
+    let adapter = conforme::adapters::grok::GrokAdapter;
     let dir = TempDir::new().unwrap();
     fs::create_dir_all(dir.path().join(".cursor/rules/backend")).unwrap();
     fs::write(
@@ -1622,11 +1622,7 @@ fn test_nested_skills_are_read_where_the_tool_searches_recursively() {
         ["release"]
     );
     assert_eq!(
-        names(
-            conforme::adapters::cursor::CursorAdapter
-                .read(root)
-                .unwrap()
-        ),
+        names(conforme::adapters::grok::GrokAdapter.read(root).unwrap()),
         ["lint"]
     );
     assert_eq!(
@@ -1760,7 +1756,7 @@ fn test_comma_joined_globs_expand_brace_groups() {
         "{}",
         copilot[0].1
     );
-    let cursor = conforme::adapters::cursor::CursorAdapter
+    let cursor = conforme::adapters::grok::GrokAdapter
         .generate(root, &config)
         .unwrap();
     assert!(
@@ -1794,7 +1790,7 @@ fn test_agent_decision_rules_always_carry_a_description() {
         conforme::adapters::kiro::KiroAdapter
             .generate(root, &config)
             .unwrap(),
-        conforme::adapters::cursor::CursorAdapter
+        conforme::adapters::grok::GrokAdapter
             .generate(root, &config)
             .unwrap(),
         conforme::adapters::devin::DevinAdapter
@@ -1851,9 +1847,7 @@ fn test_roundtrip_nested_general_file_is_a_rule() {
         "---\nalwaysApply: true\n---\n\nTeam.\n",
     )
     .unwrap();
-    let read = conforme::adapters::cursor::CursorAdapter
-        .read(root)
-        .unwrap();
+    let read = conforme::adapters::grok::GrokAdapter.read(root).unwrap();
     assert_eq!(read.instructions, "Top.");
     assert_eq!(read.rules.len(), 1);
     assert_eq!(read.rules[0].content, "Team.");
@@ -1906,9 +1900,7 @@ fn test_roundtrip_non_utf8_names_do_not_panic() {
     conforme::adapters::claude::ClaudeAdapter
         .read(root)
         .unwrap();
-    conforme::adapters::cursor::CursorAdapter
-        .read(root)
-        .unwrap();
+    conforme::adapters::grok::GrokAdapter.read(root).unwrap();
 }
 
 #[test]
@@ -1928,7 +1920,7 @@ fn test_env_ref_losses_are_warned_about() {
     };
     let with_default = config("${K:-def}");
     let editor = config("${workspaceFolder}/x");
-    let cursor = conforme::adapters::cursor::CursorAdapter;
+    let cursor = conforme::adapters::grok::GrokAdapter;
     let opencode = conforme::adapters::opencode::OpenCodeAdapter;
     let kiro = conforme::adapters::kiro::KiroAdapter;
     let gemini = conforme::adapters::gemini::GeminiAdapter;

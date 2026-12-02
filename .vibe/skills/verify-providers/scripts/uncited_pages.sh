@@ -29,7 +29,7 @@ while read -r site url prefix; do
   printf '%-10s %5s pages, %4s uncited on topic\n' "$site" "$(wc -l < "$out/$site.all")" "$(wc -l < "$out/$site.new")"
 done <<'SITES'
 claude https://code.claude.com/docs/llms.txt
-cursor https://docs.grok.com/llms.txt https://docs.grok.com/build/
+grok https://docs.grok.com/llms.txt https://docs.grok.com/build/
 codex https://developers.openai.com/codex/llms.txt
 opencode https://opencode.ai/sitemap.xml
 kilo https://kilo.ai/docs/llms.txt

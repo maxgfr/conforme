@@ -8,7 +8,7 @@ use std::path::PathBuf;
     about = "Universal AI coding agent config synchronization",
     long_about = "Conforme synchronizes configuration across 14 AI coding tools.\n\n\
         It reads config from a source tool (or AGENTS.md) and generates/updates \
-        tool-specific config files for Claude Code, Cursor, Devin, \
+        tool-specific config files for Claude Code, Grok Build, Devin, \
         GitHub Copilot, Codex CLI, OpenCode, Zoo Code, Gemini CLI, \
         Zed AI, Kiro, DeepSeek Harness, Mistral Vibe, Kilo Code, and Antigravity CLI.\n\n\
         `conforme migrate --source <tool> --output <tool>` switches a project \
@@ -18,7 +18,7 @@ use std::path::PathBuf;
         conforme sync                        Sync source to all tool configs\n  \
         conforme sync --from claude          Sync from Claude Code as source\n  \
         conforme sync --dry-run              Preview changes without writing\n  \
-        conforme sync --only claude,cursor   Sync only to specific tools\n  \
+        conforme sync --only claude,grok     Sync only to specific tools\n  \
         conforme sync --no-clean             Don't remove orphaned files\n  \
         conforme diff                        Show diff between expected and actual\n  \
         conforme check                       Check if configs are in sync (CI)\n  \
@@ -26,7 +26,7 @@ use std::path::PathBuf;
         conforme add rule \"Name\" --activation \"glob **/*.ts\"\n  \
         conforme add plugin review-kit --description \"Review tools\"\n  \
         conforme add skill lint --plugin review-kit\n  \
-        conforme remove cursor,devin         Remove generated files for tools\n  \
+        conforme remove grok,devin           Remove generated files for tools\n  \
         conforme hook install                Install git pre-commit hook\n  \
         conforme hook uninstall              Remove git pre-commit hook\n  \
         conforme gitignore install           Add generated configs to .gitignore\n  \
@@ -61,7 +61,7 @@ pub enum Command {
         /// Preview changes without writing files
         #[arg(short = 'n', long)]
         dry_run: bool,
-        /// Only sync to specific tools (comma-separated: claude,cursor,devin,copilot)
+        /// Only sync to specific tools (comma-separated: claude,grok,devin,copilot)
         #[arg(short, long, value_delimiter = ',')]
         only: Option<Vec<String>>,
         /// Read config from this tool instead of configured source
@@ -87,7 +87,7 @@ pub enum Command {
     },
     /// Remove generated config files for specific tools
     Remove {
-        /// Tools to remove (comma-separated: claude,cursor,devin)
+        /// Tools to remove (comma-separated: claude,grok,devin)
         #[arg(value_delimiter = ',')]
         tools: Vec<String>,
     },

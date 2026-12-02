@@ -14,7 +14,7 @@ fn create_project_with_tools(agents_md: &str, tools: &[&str]) -> TempDir {
     fs::write(dir.path().join("AGENTS.md"), agents_md).unwrap();
     for tool in tools {
         match *tool {
-            "cursor" => fs::create_dir_all(dir.path().join(".cursor")).unwrap(),
+            "grok" => fs::create_dir_all(dir.path().join(".cursor")).unwrap(),
             "claude" => fs::create_dir_all(dir.path().join(".claude")).unwrap(),
             "devin" => fs::create_dir_all(dir.path().join(".devin")).unwrap(),
             "copilot" => {
@@ -42,7 +42,7 @@ fn create_project_with_tools(agents_md: &str, tools: &[&str]) -> TempDir {
 #[test]
 fn test_only_unknown_tool_warns() {
     let agents_md = "# Instructions\nHello.\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     conforme()
         .args([
@@ -67,7 +67,7 @@ fn test_sync_mcp_only_config() {
 <!-- command: npx -->
 <!-- args: -y, @modelcontextprotocol/server-filesystem -->
 "#;
-    let dir = create_project_with_tools(agents_md, &["claude", "cursor"]);
+    let dir = create_project_with_tools(agents_md, &["claude", "grok"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -125,7 +125,7 @@ Run npm run deploy.
 #[test]
 fn test_sync_empty_config() {
     let agents_md = "# Instructions\n";
-    let dir = create_project_with_tools(agents_md, &["cursor", "devin"]);
+    let dir = create_project_with_tools(agents_md, &["grok", "devin"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -251,7 +251,7 @@ Use TypeScript.
 
 Review all changes for bugs.
 "#;
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -322,7 +322,7 @@ Think before acting.
 
 Only when explicitly asked.
 "#;
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
 
     conforme()
         .args(["-C", dir.path().to_str().unwrap(), "sync"])
@@ -863,7 +863,7 @@ fn test_disabled_target_server_is_kept() {
     // Cursor has no such key (its toggles live in `mcp-disabled.json`), so
     // there the source decides as for any other server.
     let agents_md = "# I\n\n## MCP: on\n<!-- command: y -->\n";
-    let dir = create_project_with_tools(agents_md, &["cursor", "kiro"]);
+    let dir = create_project_with_tools(agents_md, &["grok", "kiro"]);
     let root = dir.path();
     let old = r#"{"mcpServers":{"old":{"command":"z","disabled":true}}}"#;
     fs::write(root.join(".cursor/mcp.json"), old).unwrap();
@@ -952,7 +952,7 @@ fn test_json_settings_existing_file_keeps_its_layout() {
 #[test]
 fn test_json_settings_bom_and_comments_only_file() {
     let agents_md = "# I\n\n## MCP: on\n<!-- command: y -->\n";
-    let dir = create_project_with_tools(agents_md, &["cursor"]);
+    let dir = create_project_with_tools(agents_md, &["grok"]);
     let root = dir.path();
     fs::write(root.join(".cursor/mcp.json"), "// my servers\n").unwrap();
     fs::create_dir_all(root.join(".vscode")).unwrap();
@@ -999,7 +999,7 @@ fn test_zed_legacy_command_object_is_read() {
     // migrates project settings in memory (crates/settings/src/settings_store.rs,
     // `parse_and_migrate_zed_settings`; crates/migrator m_2025_06_27).
     let agents_md = "# I\n";
-    let dir = create_project_with_tools(agents_md, &["zed", "cursor"]);
+    let dir = create_project_with_tools(agents_md, &["zed", "grok"]);
     let root = dir.path();
     fs::remove_file(root.join("AGENTS.md")).unwrap();
     fs::write(root.join(".rules"), "Be careful.\n").unwrap();
@@ -1069,11 +1069,11 @@ fn test_sync_refuses_skills_and_agents_without_a_name() {
 
 #[test]
 fn test_remove_is_not_blocked_by_another_tools_unreadable_settings() {
-    // `remove cursor` must not fail because Gemini's settings do not parse;
+    // `remove grok` must not fail because Gemini's settings do not parse;
     // Gemini's own files stay untouched.
     let dir = create_project_with_tools(
         "# Instructions\nBe helpful.\n\n## MCP: fs\n<!-- command: npx -->\n",
-        &["cursor", "gemini"],
+        &["grok", "gemini"],
     );
     let root = dir.path();
     conforme()
@@ -1084,7 +1084,7 @@ fn test_remove_is_not_blocked_by_another_tools_unreadable_settings() {
     fs::write(root.join(".gemini/settings.json"), "{ not json").unwrap();
 
     conforme()
-        .args(["-C", root.to_str().unwrap(), "remove", "cursor"])
+        .args(["-C", root.to_str().unwrap(), "remove", "grok"])
         .assert()
         .success();
 
@@ -1180,7 +1180,7 @@ fn test_opencode_1_entries_are_named_when_left_unsynced() {
             "--source",
             "opencode",
             "--output",
-            "cursor",
+            "grok",
         ][..],
     ] {
         conforme()
@@ -1219,7 +1219,7 @@ Run the plugin linter.
 
 Run ${CLAUDE_PLUGIN_ROOT}/scripts/check.sh.
 "#;
-    let dir = create_project_with_tools(agents_md, &["claude", "cursor"]);
+    let dir = create_project_with_tools(agents_md, &["claude", "grok"]);
     let root = dir.path();
 
     conforme()

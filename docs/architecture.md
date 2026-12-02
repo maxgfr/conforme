@@ -8,7 +8,7 @@ src/
   cli.rs            — CLI arg parsing (clap derive)
   config.rs         — NormalizedConfig, NormalizedRule, NormalizedSkill, NormalizedAgent, NormalizedMcpServer,
                        NormalizedPlugin (manifest metadata, disabled, instructions and its own components), ActivationMode;
-                       yaml_globs reads a glob field as YAML list or comma string (Claude `paths`, Cursor `globs`);
+                       yaml_globs reads a glob field as YAML list or comma string (Claude `paths`, Grok Build `globs`);
                        read_text / normalize_text: every file read from a tool loses its BOM and CRLF
   markdown.rs       — AGENTS.md parser (sections → rules via ## Rule: headings); metadata only in a section's
                        leading comment block (any spacing, any case of the mode); a value that would not read
@@ -116,7 +116,7 @@ src/
   validate.rs        — Config validation (duplicate or empty names, empty content, invalid globs,
                        names that sanitize to nothing or collide, skill descriptions over the 1024
                        characters Zoo Code and Vibe accept,
-                       a rule whose file name becomes `general` while there are instructions — Cursor,
+                       a rule whose file name becomes `general` while there are instructions — Grok Build,
                        Devin and Kiro write the instructions there; warns on skills Claude Code reserves:
                        synced, anthropic-skills, and computer-use on a Mac with computer use on)
   watch.rs           — File watcher for auto-sync (notify + debounce): watches every location the
@@ -133,7 +133,7 @@ src/
                          is merged via json_settings
                        - env_ref_losses: warnings for a `${VAR:-default}` a syntax cannot hold and editor
                          variables (`${workspaceFolder}`) a tool lacks
-                       - EnvRefStyle: `${VAR}` normalized, written as `${env:VAR}` (Cursor, VS Code, Zoo,
+                       - EnvRefStyle: `${VAR}` normalized, written as `${env:VAR}` (Grok Build, VS Code, Zoo,
                          Devin) or `{env:VAR}` (OpenCode), read back by canonicalize_env_refs
                        - Codex: project `.codex/config.toml`, atomically merged with comment/settings preservation; strict safe parser — merge_codex_mcp_toml / parse_codex_mcp_toml.
                          Codex expands no `${VAR}`: stdio `NAME=${NAME}` → `env_vars`, `Authorization: Bearer ${VAR}` →
@@ -190,7 +190,7 @@ src/
                        an agent whose frontmatter is not strict YAML or whose name starts with -, holds : or
                        passes 256 characters; warns about a reserved MCP server name and a credential variable
                        Claude Code reads as empty in a remote server's url and headers
-    cursor.rs       — Cursor: .cursor/rules/**/*.mdc, read recursively (alwaysApply/globs/description), plus .cursorrules; subagents at .cursor/agents/*.md
+    grok.rs         — Grok Build: .cursor/rules/**/*.mdc, read recursively (alwaysApply/globs/description), plus .cursorrules; subagents at .cursor/agents/*.md
     devin.rs        — Devin Desktop (formerly Windsurf): writes .devin/{rules,skills,mcp_config.json}; reads
                        .devin/ and the legacy .windsurf/ (both loaded upstream) and cleans conforme's legacy copies;
                        global_rules.md (.devin/, else .windsurf/) and .windsurfrules are read into the instructions

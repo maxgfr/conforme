@@ -20,7 +20,7 @@ cargo install --path .
 
 ## How it works
 
-1. **Write your config** in your preferred tool (Claude Code, Cursor, Devin, etc.) or directly in `AGENTS.md`
+1. **Write your config** in your preferred tool (Claude Code, Grok Build, Devin, etc.) or directly in `AGENTS.md`
 2. **Run `conforme sync`** — it reads from your chosen source and propagates to all detected tools (filtered by `only` / `exclude`). `check`, `diff` and `status` use the same set of tools, so an excluded tool is never reported out of sync, and they compare the generated `AGENTS.md` too; `check` also validates the config
 3. **Only changed files are updated** — content is compared using SHA-256 hashes, so unchanged files are never touched
 4. **Orphan files are cleaned** — when you rename or remove a rule, the old generated files are automatically deleted. Only files of the kind conforme writes are touched: files a tool accepts but conforme never generates (Kiro `.json` agents, flat DeepSeek skills, hand-written `.md` Copilot agents) are left alone. A source that reads back empty (no instructions, rules, skills, agents or MCP servers) warns "nothing to sync" and writes and cleans nothing. A skill removed from the source is deleted from every tool's copy (conforme marks the copies it generates with a `.conforme` file; an unmarked skill folder is the user's and stays), and `check` reports what `sync` would remove (as does an agent removed from the source in `opencode.json`). `migrate` validates the source and refuses an empty one, removes the source tool's files under the same rule, and never a file or directory the output or another detected tool still uses (`.agents/skills/` shared by Codex and Zed included), a skill folder holding a file conforme cannot carry (not text), nor skills or agents the output cannot hold; it then lists what the next `sync` would remove (an agent kept for Zed, which has none, is an orphan once Zed is the source: exclude the old tool to keep it). Migrating to a tool that keeps its instructions in `AGENTS.md` (Codex, OpenCode, DeepSeek, Mistral Vibe, Kilo Code, Antigravity CLI, or Gemini CLI loading only `AGENTS.md`) writes `AGENTS.md`, and an existing `AGENTS.md` that differs and that the source does not read is refused before anything changes
@@ -37,7 +37,7 @@ You can set your source tool once in `.conformerc.toml` or pass it on the comman
 | Tool | Config format | Frontmatter | AGENTS.md |
 |------|--------------|-------------|-----------|
 | Claude Code | `CLAUDE.md` + `.claude/rules/**/*.md` | `paths` (glob list or comma-separated string) | Native (`AGENTS.md` and `.claude/AGENTS.md`) when no `CLAUDE.md` exists |
-| Cursor | `.cursor/rules/*.mdc` | `alwaysApply`, `globs`, `description` | Native |
+| Grok Build (formerly Cursor) | `.cursor/rules/*.mdc` | `alwaysApply`, `globs`, `description` | Native |
 | Devin Desktop (formerly Windsurf) | `.devin/rules/*.md` (legacy `.windsurf/rules/*.md` is read too) | `trigger`, `description`, `globs` | Native |
 | GitHub Copilot | `.github/copilot-instructions.md` + `.github/instructions/**/*.instructions.md` | `applyTo`, `excludeAgent` | Native |
 | Kiro (AWS) | `.kiro/steering/*.md` | `inclusion`, `fileMatchPattern`, `name`, `description` | Native |
@@ -87,7 +87,7 @@ conforme migrate --source cursor --output claude
 
 Switch with `migrate`, not by editing `source`: the `AGENTS.md` that `sync` generates names its source on its first line, and `sync`, `check` and `diff` refuse a source changed by hand since then (the new source would rewrite every tool, the old one included, and delete what it does not hold). `migrate` moves that line to its output and, when `.conformerc.toml` names the migrated tool as `source`, points it at the output (its comments kept). It also removes the directories it leaves empty, and says when the old tool is still detected (a settings file of its own stays, for example) and how to exclude it.
 
-Every pair of tools is tested both ways (`tests/migrate_matrix.rs`), including a round trip through all 14 tools and back. Each output is also checked with the tool's own CLI where one exists (Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Cursor, Mistral Vibe, Kilo Code): the CLI lists the migrated MCP servers, skills and agents.
+Every pair of tools is tested both ways (`tests/migrate_matrix.rs`), including a round trip through all 14 tools and back. Each output is also checked with the tool's own CLI where one exists (Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Grok Build, Mistral Vibe, Kilo Code): the CLI lists the migrated MCP servers, skills and agents.
 
 ## `.conformerc.toml` configuration
 
@@ -116,7 +116,7 @@ clean = true
 hooks = true
 ```
 
-Every command reads this file strictly: an unknown key (a misspelt `exlude`), a file that does not parse, or a tool id conforme does not know (or a renamed one, such as `windsurf`) is an error, never a silent fallback to syncing every tool.
+Every command reads this file strictly: an unknown key (a misspelt `exlude`), a file that does not parse, or a tool id conforme does not know (or a renamed one, such as `windsurf` or `cursor`) is an error, never a silent fallback to syncing every tool.
 
 When `source` is set, conforme reads your rules, skills, agents, and MCP servers from that tool's config files instead of `AGENTS.md`. This means you can author your config in whichever tool you prefer and have it propagated everywhere else.
 
@@ -158,7 +158,7 @@ General instructions that apply everywhere.
 
 conforme normalizes 4 activation modes across all tools that support them:
 
-| Mode | AGENTS.md | Claude | Cursor | Devin | Antigravity | Copilot | Kiro |
+| Mode | AGENTS.md | Claude | Grok Build | Devin | Antigravity | Copilot | Kiro |
 |------|-----------|--------|--------|----------|-------------|---------|------|
 | Always | `<!-- activation: always -->` | no frontmatter (in CLAUDE.md) | `alwaysApply: true` | `trigger: always_on` | `trigger: always_on` | in main file | `inclusion: always` |
 | Glob | `<!-- activation: glob **/*.ts -->` | `paths: [**/*.ts]` | `globs: "**/*.ts"` | `trigger: glob` + `globs:` | `trigger: glob` + `globs:` | `applyTo: "**/*.ts"` | `inclusion: fileMatch` + `fileMatchPattern:` |
@@ -227,7 +227,7 @@ A plugin the project enables from a marketplace, rather than holds, is a `## Plu
 |---------|-------|--------|--------|-----|
 | Claude Code | `.claude/rules/*.md` | `.claude/skills/` + `.claude/commands/` | `.claude/agents/*.md` | `.mcp.json` (merged) |
 | GitHub Copilot | `.github/instructions/*.instructions.md` | `.github/skills/` | `.github/agents/*.agent.md` | `.vscode/mcp.json` (merged) |
-| Cursor | `.cursor/rules/*.mdc` | `.cursor/skills/` | `.cursor/agents/*.md` | `.cursor/mcp.json` (merged) |
+| Grok Build | `.cursor/rules/*.mdc` | `.cursor/skills/` | `.cursor/agents/*.md` | `.cursor/mcp.json` (merged) |
 | Kiro (AWS) | `.kiro/steering/*.md` | `.kiro/skills/` | `.kiro/agents/*.md` | `.kiro/settings/mcp.json` (merged) |
 | Devin Desktop | `.devin/rules/*.md` | `.devin/skills/` | - | `.devin/mcp_config.json` (merged) |
 | Zoo Code | `.roo/rules/*.md` | `.roo/skills/` | - | `.roo/mcp.json` (merged) |
@@ -249,7 +249,7 @@ When using Claude Code as source (`source = "claude"`), conforme also reads **cu
 | Tool | Path | Frontmatter |
 |------|------|-------------|
 | Claude Code | `.claude/skills/<name>/SKILL.md` | `name`, `description`, `allowed-tools` |
-| Cursor | `.cursor/skills/<name>/SKILL.md` | `name`, `description` |
+| Grok Build | `.cursor/skills/<name>/SKILL.md` | `name`, `description` |
 | Copilot | `.github/skills/<name>/SKILL.md` | `name`, `description`, `allowed-tools` |
 | Kiro | `.kiro/skills/<name>/SKILL.md` | `name`, `description` |
 | Devin Desktop | `.devin/skills/<name>/SKILL.md` | `name`, `description`, `triggers: [user]` for manual skills |
@@ -272,7 +272,7 @@ Agents (sub-agents) are custom AI assistants with a model, tools, and system pro
 |------|------|--------|
 | Claude Code | `.claude/agents/<name>.md` | YAML frontmatter: `name`, `description`, `model` (Claude ids only), `tools` (Claude tool names) |
 | Copilot | `.github/agents/<name>.agent.md` | YAML frontmatter: `name`, `description`, `model` (no other host's alias), `tools` |
-| Cursor | `.cursor/agents/<name>.md` | YAML frontmatter: `name`, `description`, `model` (no other host's alias; no `tools` — inherited) |
+| Grok Build | `.cursor/agents/<name>.md` | YAML frontmatter: `name`, `description`, `model` (no other host's alias; no `tools` — inherited) |
 | Kiro | `.kiro/agents/<name>.md` | YAML frontmatter: `description`, `model` (no other host's alias, no `inherit`), `tools` (Kiro tools and tags: `read`, `write`, `shell`, `web`, `@server/tool`, …; name from the file) |
 | Gemini CLI | `.gemini/agents/<name>.md` | YAML frontmatter: `name`, `description`, `kind: local`, `model` (Gemini ids only), `tools` (Gemini tool names) |
 | OpenCode | `.opencode/agents/<name>.md` | Markdown only (OpenCode 2's preferred location); `model` only when written as `provider/model`; the `agent.<name>` keys earlier versions wrote into `opencode.json` are taken out, the user's own keys kept |
@@ -292,7 +292,7 @@ MCP ([Model Context Protocol](https://modelcontextprotocol.io/)) servers are syn
 | Tool | Path | Key / table | Format notes |
 |------|------|----------|-------------|
 | Claude Code | `.mcp.json` (merged) | `mcpServers` | `type: stdio/http`; `env` on stdio, `headers` on HTTP; `${VAR}` references |
-| Cursor | `.cursor/mcp.json` (merged) | `mcpServers` | `type: stdio` locally, remote is just `url` + `headers`; `${env:VAR}` references |
+| Grok Build | `.cursor/mcp.json` (merged) | `mcpServers` | `type: stdio` locally, remote is just `url` + `headers`; `${env:VAR}` references |
 | Devin Desktop | `.devin/mcp_config.json` (merged) | `mcpServers` | No `type`; remote is `url` + `transport: http` + `headers`; `${env:VAR}` references |
 | Copilot | `.vscode/mcp.json` + `.github/mcp.json` (both merged) | `servers` / `mcpServers` | VS Code reads `.vscode/mcp.json` (`servers` key, `env` on stdio, `headers` on HTTP, `inputs`/`sandbox` preserved, `${env:VAR}`); Copilot CLI ignores it and reads `.github/mcp.json` (`mcpServers`, Claude Code shape, `${VAR}`; a hand-written bare-format file is read, and its servers move under `mcpServers`, which is all the CLI reads once it is there) after the Claude Code `.mcp.json`, which wins on a name clash; the cloud agent reads neither, its servers are set in the repository settings on GitHub.com |
 | Kiro | `.kiro/settings/mcp.json` (merged) | `mcpServers` | Standard format; `autoApprove`/`disabledTools`/`oauth` preserved |
@@ -306,7 +306,7 @@ MCP ([Model Context Protocol](https://modelcontextprotocol.io/)) servers are syn
 | Mistral Vibe | `.vibe/config.toml` (merged) | `[[mcp_servers]]` | TOML array; `transport = "stdio"` / `"streamable-http"`; `Authorization: Bearer ${VAR}` (else a header holding one `${VAR}`) → static `auth` with `api_key_env` and `api_key_format`; any other `${VAR}` is written as is, with a warning; OAuth `auth` and other settings preserved; an inline `mcp_servers = []` is accepted |
 | Antigravity CLI | `.agents/mcp_config.json` (merged) | `mcpServers` | No `type` field; local `command`, `args`, `env`; remote `serverUrl` + `headers` (SSE uses the same key, so it reads back as HTTP); `${VAR}` written as is, with a warning (Antigravity documents no expansion); JSONC accepted |
 
-The source decides which servers exist, in every tool: a server only the target lists is dropped, and a synced server is re-enabled (`disabled` / `enabled: false` are reset) so `check` never passes while a tool hides it. In a tool with its own off switch (`disabled: true` for Kiro, Zoo Code, Devin, Antigravity CLI and OpenCode's `mcp.servers`, `enabled: false` for Zed and Kilo Code, `enabled = false` for Codex, `disabled = true` for Mistral Vibe), a disabled server is not read from the source, and the tool's own disabled server is kept. Claude Code, Cursor, Copilot and Gemini CLI keep that switch outside the file, so such a key there means nothing. Claude Code skips an entry with a `url` but no `type`, and so does conforme when reading it. Entries conforme cannot express (a Zed extension server configured only through `settings`, a Claude Code `type: "sdk"` server, a Kilo Code `{ "enabled": false }` toggle) are skipped on read and kept as they are on write; Zed's legacy `command: { path, args, env }` is read like the flat form, as Zed itself still loads it. Codex refuses a server name outside `^[a-zA-Z0-9_:@/.-]+$`, and `sync` warns about one. A source with no MCP server at all leaves every MCP file untouched, so servers kept by hand in a tool survive when conforme only syncs rules. conforme writes environment-variable references in each tool's syntax (Codex, which expands none, through its `env_vars` / `bearer_token_env_var` / `env_http_headers` keys) and reads them back to `${VAR}`. A reference a tool cannot express (a Codex `NAME=${OTHER}`, a `${VAR}` mixed into other text there, any reference for Zed, which expands none) is written literally; for Kilo Code, Mistral Vibe and Antigravity CLI, `sync` and `migrate` print a warning naming the server. They also warn when a target's syntax has no default value (`${VAR:-default}` loses its default in Cursor, Copilot, Devin, Zoo Code, Kiro and OpenCode) and when an editor variable (`${workspaceFolder}`) reaches a tool without them (Kiro, OpenCode, Gemini CLI, Devin); OpenCode gets `${workspaceFolder}` verbatim. An existing JSON settings file is edited in place: its key order, indentation and comments are kept. A legacy SSE server (`type: "sse"`, or `<!-- transport: sse -->` in AGENTS.md) stays SSE in Claude Code, Cursor, Copilot, Zoo Code, Gemini CLI and Devin, is written as a bare `url` for Kiro (which reads it back as streamable HTTP), as `type: "remote"` for Kilo Code (which tries SSE itself) and OpenCode (with a warning: OpenCode 2 speaks streamable HTTP only), and as streamable HTTP with a warning for Codex, Zed AI and Mistral Vibe. Antigravity CLI takes one `serverUrl` key for both transports, so an SSE server is written like an HTTP one and read back as streamable HTTP.
+The source decides which servers exist, in every tool: a server only the target lists is dropped, and a synced server is re-enabled (`disabled` / `enabled: false` are reset) so `check` never passes while a tool hides it. In a tool with its own off switch (`disabled: true` for Kiro, Zoo Code, Devin, Antigravity CLI and OpenCode's `mcp.servers`, `enabled: false` for Zed and Kilo Code, `enabled = false` for Codex, `disabled = true` for Mistral Vibe), a disabled server is not read from the source, and the tool's own disabled server is kept. Claude Code, Grok Build, Copilot and Gemini CLI keep that switch outside the file, so such a key there means nothing. Claude Code skips an entry with a `url` but no `type`, and so does conforme when reading it. Entries conforme cannot express (a Zed extension server configured only through `settings`, a Claude Code `type: "sdk"` server, a Kilo Code `{ "enabled": false }` toggle) are skipped on read and kept as they are on write; Zed's legacy `command: { path, args, env }` is read like the flat form, as Zed itself still loads it. Codex refuses a server name outside `^[a-zA-Z0-9_:@/.-]+$`, and `sync` warns about one. A source with no MCP server at all leaves every MCP file untouched, so servers kept by hand in a tool survive when conforme only syncs rules. conforme writes environment-variable references in each tool's syntax (Codex, which expands none, through its `env_vars` / `bearer_token_env_var` / `env_http_headers` keys) and reads them back to `${VAR}`. A reference a tool cannot express (a Codex `NAME=${OTHER}`, a `${VAR}` mixed into other text there, any reference for Zed, which expands none) is written literally; for Kilo Code, Mistral Vibe and Antigravity CLI, `sync` and `migrate` print a warning naming the server. They also warn when a target's syntax has no default value (`${VAR:-default}` loses its default in Grok Build, Copilot, Devin, Zoo Code, Kiro and OpenCode) and when an editor variable (`${workspaceFolder}`) reaches a tool without them (Kiro, OpenCode, Gemini CLI, Devin); OpenCode gets `${workspaceFolder}` verbatim. An existing JSON settings file is edited in place: its key order, indentation and comments are kept. A legacy SSE server (`type: "sse"`, or `<!-- transport: sse -->` in AGENTS.md) stays SSE in Claude Code, Grok Build, Copilot, Zoo Code, Gemini CLI and Devin, is written as a bare `url` for Kiro (which reads it back as streamable HTTP), as `type: "remote"` for Kilo Code (which tries SSE itself) and OpenCode (with a warning: OpenCode 2 speaks streamable HTTP only), and as streamable HTTP with a warning for Codex, Zed AI and Mistral Vibe. Antigravity CLI takes one `serverUrl` key for both transports, so an SSE server is written like an HTTP one and read back as streamable HTTP.
 
 ## Examples
 
@@ -396,7 +396,7 @@ Review all TypeScript changes for correctness, type safety, and test coverage.
 
 ```bash
 brew install maxgfr/tap/conforme
-conforme sync          # Syncs to Cursor, Copilot, Devin, Kiro, etc.
+conforme sync          # Syncs to Grok Build, Copilot, Devin, Kiro, etc.
 conforme hook install  # Pre-commit hook runs `conforme check`
 ```
 

@@ -868,7 +868,7 @@ fn toml_string_map(
 ///
 /// conforme keeps the Claude Code spelling, `${VAR}` / `${VAR:-default}`, in
 /// its normalized config, and translates on the way in and out: a raw `${VAR}`
-/// copied into Cursor or VS Code would never resolve there.
+/// copied into Grok Build or VS Code would never resolve there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnvRefStyle {
     /// `${VAR}` and `${VAR:-default}` (Claude Code).
@@ -877,7 +877,7 @@ pub enum EnvRefStyle {
     DollarOrBare,
     /// `${VAR}` with no default form (Kiro); a default is dropped.
     DollarNoDefault,
-    /// `${env:VAR}` (Cursor, VS Code / Copilot, Zoo Code, Devin); a default is
+    /// `${env:VAR}` (Grok Build, VS Code / Copilot, Zoo Code, Devin); a default is
     /// dropped, and predefined variables such as `${workspaceFolder}` are kept.
     EnvColon,
     /// `{env:VAR}` (OpenCode); a default is dropped.
@@ -886,7 +886,7 @@ pub enum EnvRefStyle {
     Literal,
 }
 
-/// Predefined variables of the `${env:VAR}` tools (Cursor, VS Code, Zoo). A
+/// Predefined variables of the `${env:VAR}` tools (Grok Build, VS Code, Zoo). A
 /// normalized `${workspaceFolder}` came from one of those tools and is not an
 /// environment variable, so it is never rewritten to `${env:workspaceFolder}`.
 const PREDEFINED_VARIABLES: &[&str] = &[
@@ -1177,7 +1177,7 @@ pub const CLAUDE_SHAPE: ServerShape = ServerShape {
     env_refs: EnvRefStyle::Dollar,
 };
 
-/// Cursor `.cursor/mcp.json`: local servers need `type: "stdio"`, remote ones
+/// Grok Build `.cursor/mcp.json`: local servers need `type: "stdio"`, remote ones
 /// are just `url` (+ `headers`) with no `type`; references are `${env:VAR}`.
 pub const CURSOR_SHAPE: ServerShape = ServerShape {
     layout: Layout::Flat,
@@ -1518,7 +1518,7 @@ impl ServerShape {
     }
 
     /// Whether the tool's own toggle turns this entry off. A tool without one
-    /// (Claude Code, Cursor, Gemini CLI, …) loads an entry whatever key it
+    /// (Claude Code, Grok Build, Gemini CLI, …) loads an entry whatever key it
     /// carries.
     fn is_off(&self, entry: &serde_json::Value) -> bool {
         match self.toggle {
@@ -2994,7 +2994,7 @@ auth = { type = "static", api_key_env = "TOKEN", api_key_header = "Authorization
         // Documented for stdio only (or rejected) on these tools.
         for (tool, map) in [
             ("claude", CLAUDE_SHAPE.build(&servers)),
-            ("cursor", CURSOR_SHAPE.build(&servers)),
+            ("grok", CURSOR_SHAPE.build(&servers)),
             ("copilot", COPILOT_SHAPE.build(&servers)),
             ("zoocode", ZOOCODE_SHAPE.build(&servers)),
             ("zed", ZED_SHAPE.build(&servers)),
