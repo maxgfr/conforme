@@ -31,7 +31,7 @@ pub fn normalize_root(command: &str) -> String {
 }
 
 /// [`normalize_root`] spelled for Claude Code.
-fn claude_root(command: &str) -> String {
+pub fn claude_root(command: &str) -> String {
     command
         .replace("${PLUGIN_ROOT}", "${CLAUDE_PLUGIN_ROOT}")
         .replace("${PLUGIN_DATA}", "${CLAUDE_PLUGIN_DATA}")
@@ -215,17 +215,28 @@ fn on_events(
     (kept, warnings)
 }
 
-/// Copilot's events by their Claude Code name, which `copilot help config`
-/// (CLI 1.0.109) maps, and their own (camelCase) name: "Configure the event
-/// name in PascalCase (for example, `SessionStart`)" selects the payload
-/// shared with VS Code and Claude Code's tool names in matchers
+/// Copilot's events by their Claude Code name and their own (camelCase)
+/// name: "Configure the event name in PascalCase (for example,
+/// `SessionStart`)" selects the payload shared with VS Code and Claude Code's
+/// tool names in matchers
 /// (https://docs.github.com/en/copilot/reference/hooks-reference).
+/// `copilot help config` (CLI 1.0.119) lists the first five; the reference
+/// also documents the PascalCase `SessionEnd`, `SubagentStop`, `PreCompact`
+/// (its matcher filters the trigger, "manual" or "auto", like Claude Code's)
+/// and `PermissionRequest` ("use the same Claude matcher semantics as
+/// `PreToolUse`"). `PostToolUseFailure` is left out, since the matcher table
+/// does not list it (a Claude matcher there would be ignored), and so is
+/// `SubagentStart`, which has no documented PascalCase form.
 const COPILOT_EVENTS: &[(&str, &str)] = &[
     ("PreToolUse", "preToolUse"),
     ("PostToolUse", "postToolUse"),
     ("UserPromptSubmit", "userPromptSubmitted"),
     ("Stop", "agentStop"),
     ("SessionStart", "sessionStart"),
+    ("SessionEnd", "sessionEnd"),
+    ("SubagentStop", "subagentStop"),
+    ("PreCompact", "preCompact"),
+    ("PermissionRequest", "permissionRequest"),
 ];
 
 /// A Copilot `hooks` object, keyed by event name with "the same schema as
@@ -310,16 +321,31 @@ pub fn read_copilot(hooks: &Value) -> Vec<NormalizedHook> {
     out
 }
 
-/// Vibe's hook types for Claude Code's events: `pre_tool`, `post_tool`,
+/// Vibe's hook types for Claude Code's events (`HookType`,
+/// `vibe/core/hooks/models.py`, Vibe 3.2.0): `pre_tool`, `post_tool`,
 /// `post_agent`, the three Vibe's own Claude Code importer maps
-/// (`vibe/core/plugins/_claude.py`). Its other types (`pre_agent`,
-/// `notification`, `session_start`, `session_end`, Vibe 3.1.1) are fired
-/// by its app server, not in the turn Claude Code's events describe.
+/// (`_claude_hook_type`, `vibe/core/plugins/_claude.py`), and
+/// `session_start` / `session_end`, which "run when a session starts,
+/// resumes, is cleared or forked" and "when a session ends" (CHANGELOG
+/// 3.1.1), for project hooks and plugin hooks alike (`_session_hooks`,
+/// `vibe/app_server/_runtime.py`). `pre_agent` and `notification` have no
+/// Claude Code event of the same meaning.
 const VIBE_EVENTS: &[(&str, &str)] = &[
     ("PreToolUse", "pre_tool"),
     ("PostToolUse", "post_tool"),
     ("Stop", "post_agent"),
+    ("SessionStart", "session_start"),
+    ("SessionEnd", "session_end"),
 ];
+
+/// Claude Code's session events, whose matcher is not a tool name: a
+/// SessionStart source (`startup`, `resume`, `clear`, `compact`) or a
+/// SessionEnd reason (https://code.claude.com/docs/en/hooks). Vibe matches
+/// its own values there (`SessionStartSource` `startup`, `resume`, `clear`,
+/// `fork`; `SessionEndReason` `exit`, `clear`, `other`:
+/// `vibe/app_server/_host_hooks.py:75-85`, Vibe 3.2.0), which are not the
+/// same set.
+const SESSION_EVENTS: &[&str] = &["SessionStart", "SessionEnd"];
 
 /// Claude Code's tool names a hook matcher commonly lists, to read a Vibe
 /// `match` back.
@@ -396,6 +422,15 @@ pub fn vibe_toml(hooks: &[NormalizedHook], owner: &str) -> (Option<String>, Vec<
             ));
             continue;
         };
+        if let (Some(m), true) = (&hook.matcher, SESSION_EVENTS.contains(&hook.event.as_str())) {
+            warnings.push(format!(
+                "{owner}: hook {} is not written: its {} matcher {m} names Claude Code's values, \
+                 and Vibe matches its own (session_start: startup, resume, clear, fork; \
+                 session_end: exit, clear, other)",
+                hook.name, hook.event
+            ));
+            continue;
+        }
         let matcher = match &hook.matcher {
             Some(m) if hook.event != "Stop" => match vibe_match(m) {
                 Some(vibe) => Some(vibe),
@@ -453,7 +488,14 @@ pub fn read_vibe(text: &str) -> Result<Vec<NormalizedHook>> {
         out.push(NormalizedHook {
             name: text("name").unwrap_or_default(),
             event: event.to_string(),
-            matcher: text("match").map(|m| claude_matcher(&m)),
+            // A session hook's `match` is a source or a reason, not a tool.
+            matcher: text("match").map(|m| {
+                if SESSION_EVENTS.contains(event) {
+                    m
+                } else {
+                    claude_matcher(&m)
+                }
+            }),
             command,
             timeout: hook
                 .get("timeout")
@@ -473,15 +515,19 @@ const ANTIGRAVITY_EVENTS: &[&str] = &["PreToolUse", "PostToolUse", "SessionStart
 const ANTIGRAVITY_GROUP: &str = "conforme";
 
 /// Claude Code's tool names as an Antigravity matcher, as `agy plugin
-/// validate` (Antigravity CLI 1.5.3) names them: "Bash is Claude Code's name
-/// for a tool, so it never matches; match \"run_command\" instead". Where it
-/// names two, both are matched. `TodoWrite` has no equivalent.
+/// validate --strict` (Antigravity CLI 1.5.22) names them: "Grep is Claude
+/// Code's name for a tool, so it never matches; match \"grep_search\"
+/// instead". Read, Write and Edit take the current `read_file`,
+/// `write_file` and `edit_file` only: matchers "do not rewrite retired legacy
+/// names (`view_file`, `write_to_file`, `replace_file_content`)"
+/// (https://antigravity.google/docs/hooks/), which are only read back
+/// ([`ANTIGRAVITY_RETIRED_TOOLS`]). `TodoWrite` has no equivalent.
 const ANTIGRAVITY_TOOLS: &[(&str, &str)] = &[
     ("Bash", "run_command"),
-    ("Read", "view_file|read_file"),
-    ("Write", "write_to_file|write_file"),
-    ("Edit", "replace_file_content|edit_file"),
-    ("MultiEdit", "multi_replace_file_content|edit_file"),
+    ("Read", "read_file"),
+    ("Write", "write_file"),
+    ("Edit", "edit_file"),
+    ("MultiEdit", "edit_file"),
     ("Grep", "grep_search"),
     ("Glob", "find_by_name"),
     ("WebFetch", "read_url_content"),
@@ -489,6 +535,15 @@ const ANTIGRAVITY_TOOLS: &[(&str, &str)] = &[
     ("Task", "invoke_subagent"),
     ("LS", "list_dir"),
     ("NotebookEdit", "notebook_edit"),
+];
+
+/// Antigravity's retired tool names, which earlier conforme versions wrote
+/// and which no longer match: read back as Claude Code's, never written.
+const ANTIGRAVITY_RETIRED_TOOLS: &[(&str, &str)] = &[
+    ("Read", "view_file"),
+    ("Write", "write_to_file"),
+    ("Edit", "replace_file_content"),
+    ("MultiEdit", "multi_replace_file_content"),
 ];
 
 /// A Claude Code matcher in Antigravity's tool names; `None` when a name has
@@ -515,6 +570,7 @@ fn claude_from_antigravity(matcher: &str) -> String {
     for tool in matcher.split('|').map(str::trim) {
         let name = ANTIGRAVITY_TOOLS
             .iter()
+            .chain(ANTIGRAVITY_RETIRED_TOOLS)
             .find(|(_, agy)| agy.split('|').any(|t| t == tool))
             .map_or_else(|| tool.to_string(), |(claude, _)| claude.to_string());
         if !names.contains(&name) {
@@ -755,7 +811,7 @@ mod tests {
             hook("PreToolUse", Some("Bash"), "./guard.sh"),
             hook("PostToolUse", Some("Edit|Write"), "./fmt.sh"),
             hook("Stop", None, "./done.sh"),
-            hook("SessionStart", None, "./start.sh"),
+            hook("Notification", None, "./ping.sh"),
             hook("PreToolUse", Some("mcp__.*"), "./mcp.sh"),
         ];
         name_hooks(&mut hooks);
@@ -776,6 +832,37 @@ mod tests {
         assert_eq!(back[0].matcher.as_deref(), Some("Bash"));
         assert_eq!(back[1].matcher.as_deref(), Some("Edit|Write"));
         assert_eq!(back[2].event, "Stop");
+    }
+
+    /// SessionStart and SessionEnd are Vibe's `session_start` and
+    /// `session_end`; a matcher there names Claude Code's sources or
+    /// reasons, not Vibe's, so such a hook is left out with a warning.
+    #[test]
+    fn test_vibe_session_hooks_translate_and_read_back() {
+        let mut hooks = vec![
+            hook("SessionStart", None, "./start.sh"),
+            hook("SessionEnd", None, "./end.sh"),
+            hook("SessionStart", Some("compact"), "./compact.sh"),
+        ];
+        name_hooks(&mut hooks);
+        let (text, warnings) = vibe_toml(&hooks, "project");
+        let text = text.unwrap();
+        assert!(text.contains("type = \"session_start\""), "{text}");
+        assert!(text.contains("type = \"session_end\""), "{text}");
+        assert!(!text.contains("match"), "{text}");
+        assert!(!text.contains("compact"), "{text}");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("SessionStart matcher compact"),
+            "{warnings:?}"
+        );
+        let back = read_vibe(&text).unwrap();
+        assert_eq!(back, hooks[..2].to_vec());
+        // A Vibe `match` on a session hook is a source, kept as written.
+        let vibe = "[[hooks]]\nname = \"s\"\ntype = \"session_start\"\nmatch = \"resume\"\ncommand = \"./s.sh\"\n";
+        let read = read_vibe(vibe).unwrap();
+        assert_eq!(read[0].event, "SessionStart");
+        assert_eq!(read[0].matcher.as_deref(), Some("resume"));
     }
 
     #[test]
@@ -864,6 +951,39 @@ mod tests {
     }
 
     #[test]
+    fn test_copilot_hooks_cover_the_pascal_case_events_of_the_reference() {
+        let mut hooks = vec![
+            hook("SessionEnd", None, "./end.sh"),
+            hook("SubagentStop", None, "./sub.sh"),
+            hook("PreCompact", Some("manual"), "./compact.sh"),
+            hook("PermissionRequest", Some("Bash"), "./ask.sh"),
+            hook("PostToolUseFailure", Some("Bash"), "./fail.sh"),
+            hook("SubagentStart", None, "./start.sh"),
+        ];
+        name_hooks(&mut hooks);
+        let (json, warnings) = copilot_json(&hooks, "project");
+        let json = json.unwrap();
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("Copilot has no PostToolUseFailure event"));
+        assert!(warnings[1].contains("Copilot has no SubagentStart event"));
+        assert_eq!(json["PreCompact"][0]["matcher"], "manual");
+        let mut back = read_copilot(&json);
+        back.sort_by(|a, b| a.command.cmp(&b.command));
+        let mut expected = hooks[..4].to_vec();
+        expected.sort_by(|a, b| a.command.cmp(&b.command));
+        assert_eq!(back, expected);
+
+        // Copilot's own camelCase names read back as Claude Code's.
+        let theirs = json!({
+            "sessionEnd": [{"type": "command", "bash": "./end.sh"}],
+            "permissionRequest": [{"type": "command", "bash": "./ask.sh", "matcher": "Bash"}]
+        });
+        let back = read_copilot(&theirs);
+        assert!(back.iter().any(|h| h.event == "SessionEnd"));
+        assert!(back.iter().any(|h| h.event == "PermissionRequest"));
+    }
+
+    #[test]
     fn test_antigravity_hooks_round_trip() {
         let mut hooks = vec![
             hook("PreToolUse", Some("Bash"), "./guard.sh"),
@@ -876,9 +996,10 @@ mod tests {
         let (doc, warnings) = antigravity_json(&hooks, "plugin kit");
         let doc = doc.unwrap();
         assert_eq!(doc["conforme"]["PreToolUse"][0]["matcher"], "run_command");
+        // Only the current names: matchers do not rewrite the retired ones.
         assert_eq!(
             doc["conforme"]["PostToolUse"][0]["matcher"],
-            "replace_file_content|edit_file|view_file|read_file"
+            "edit_file|read_file"
         );
         assert_eq!(doc["conforme"]["SessionStart"][0]["command"], "./start.sh");
         assert_eq!(warnings.len(), 2, "{warnings:?}");
@@ -887,5 +1008,13 @@ mod tests {
         let mut expected = hooks[..3].to_vec();
         expected.sort_by(|a, b| a.command.cmp(&b.command));
         assert_eq!(back, expected);
+
+        // The retired names earlier versions wrote still read back.
+        assert_eq!(
+            claude_from_antigravity(
+                "view_file|write_to_file|replace_file_content|multi_replace_file_content"
+            ),
+            "Read|Write|Edit|MultiEdit"
+        );
     }
 }

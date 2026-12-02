@@ -2,7 +2,7 @@
 
 > Google's AI CLI tool. Source: `--from gemini`
 
-**Last verified online:** 2026-11-12, against Gemini CLI v0.68.0 (https://github.com/google-gemini/gemini-cli/releases)
+**Last verified online:** 2026-12-02, against Gemini CLI v0.72.0 (https://github.com/google-gemini/gemini-cli/releases)
 
 Since 2026-06-18 Gemini CLI serves Gemini Code Assist Standard or Enterprise licences "plus legacy paid API / Vertex keys" (https://github.com/google-gemini/gemini-cli/blob/main/README.md); Google AI Pro, Ultra and free users moved to **Antigravity CLI** (https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli). Antigravity reads the same `GEMINI.md` and `AGENTS.md`, but its project skills live in `.agents/skills/` and its MCP servers in `.agents/mcp_config.json` (remote key `serverUrl`, not `url`/`httpUrl`) (https://antigravity.google/docs/cli/gcli-migration). conforme has an Antigravity target, see [antigravity.md](antigravity.md): it writes `.agents/rules/`, `.agents/skills/`, `.agents/agents/` and `.agents/mcp_config.json`
 
@@ -65,6 +65,7 @@ No activation modes. Single GEMINI.md file, all content always-on.
   - `.gemini/settings.json` is the general Gemini settings file (theme, `context.fileName`, …), so conforme **merges** the `mcpServers` key into any existing file rather than overwriting it, and `remove gemini` / `migrate --source gemini` leave the file in place
   - The merge is JSONC-aware (comments outside `mcpServers` survive; an unparsable file is left untouched and sync fails) and keeps Gemini-only per-server options conforme never emits (`trust`, `timeout`, `includeTools`, `excludeTools`, `cwd`, …). A `type` written by `gemini mcp add -t http` is dropped on a streamable HTTP server, since it would contradict the `httpUrl` conforme writes; an SSE server keeps the `type: "sse"` conforme writes
   - Settings strings expand `$VAR`, `${VAR}` and `${VAR:-default}`; conforme keeps `${VAR}` and reads a bare `$VAR` back as `${VAR}`
+  - Since v0.70.0 the default also applies to a variable that is set but empty (#30250: "apply default in ${VAR:-default} when variable is set but empty"; `envVarResolver.ts`: "If the environment variable is not defined or is empty, and a default value is provided, the default value is used")
   - `httpUrl` is deprecated upstream in favour of `url` (+ `type`) but still accepted; a `url` without `type` is now streamable HTTP with an SSE fallback. conforme keeps writing `httpUrl` for remote servers (deliberate deviation): older Gemini versions read a bare `url` as SSE
   - A legacy SSE server is written as `url` + `type: "sse"` and read back as SSE (Gemini CLI v0.63.0 reads `type === 'sse'` on a `url` server, `packages/core/src/tools/mcp-client.ts:2239-2250`); `httpUrl` stays for streamable HTTP
   - The source is authoritative for *which* servers exist: a server present only in `.gemini/settings.json` (for example one added with `gemini mcp add -s project`) is replaced on sync. This is deliberate — the same rule as every other JSON MCP target

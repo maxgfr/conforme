@@ -28,7 +28,8 @@ src/
                        project's own (merge_vibe_project_toml: `conforme-` names; antigravity_group: the `conforme`
                        group; Claude takes claude_json, Codex codex_json (CODEX_EVENTS), Copilot copilot_json /
                        read_copilot (flat entries, COPILOT_EVENTS); sync gates them on `hooks = true`): read_claude /
-                       claude_json, vibe_toml / read_vibe (pre_tool, post_tool, post_agent; tool names through
+                       claude_json, vibe_toml / read_vibe (pre_tool, post_tool, post_agent, session_start, session_end,
+                       a session hook with a matcher left out (SESSION_EVENTS); tool names through
                        skills::vibe_tool), antigravity_json / read_antigravity (a `conforme` group; ANTIGRAVITY_TOOLS,
                        the names `agy plugin validate` gives); matchers split on `|` and `,` (matcher_names);
                        `${CLAUDE_PLUGIN_ROOT}` ⇄ `${PLUGIN_ROOT}`, and `./` in an Antigravity bundle (plugin_relative /
@@ -43,10 +44,14 @@ src/
                        and flattens only the rest (rules of a Claude or Vibe bundle; a Claude plugin named like
                        a skill is left out, warned); generate_plugins / read_plugins write and read bundles
                        (manifest per format, components, loose text files, the PLUGIN_MARKER `.conforme-plugin`;
-                       a hand-written bundle is never written over, bundle_warnings says so); stale_bundle_files
+                       a hand-written bundle is never written over, bundle_warnings says so; a bundle's MCP
+                       strings through bundle_mcp_servers / read_bundle_mcp_servers: `${CLAUDE_PLUGIN_ROOT}`
+                       for Claude, `${PLUGIN_ROOT}` and a `./` command elsewhere); stale_bundle_files
                        is orphan cleanup inside a marked bundle. sync prints flattening's warnings once for the
                        source (checked_plugins), compares AGENTS.md flattened (flat_view, parse_agents_md_flat),
-                       and migrate carries plugins flattened (flattened_source) while keeping source bundles
+                       and migrate checks, validates and deletes with the flattened source (flattened) but
+                       generates the output from the whole one, so a tool with bundles gets them as `sync`
+                       writes them; source bundles are kept
   frontmatter.rs    — `---` block split by hand (BOM, CRLF, files of 3 bytes or fewer), parsed as YAML, else
                        entry by entry (`globs: **/*.ts`); `read` names the file in errors; is_strict_yaml for
                        tools that ignore a broken block (Antigravity rules, which accept an unquoted
@@ -113,7 +118,7 @@ src/
                        characters Zoo Code and Vibe accept,
                        a rule whose file name becomes `general` while there are instructions — Cursor,
                        Devin and Kiro write the instructions there; warns on skills Claude Code reserves:
-                       synced, anthropic-skills)
+                       synced, anthropic-skills, and computer-use on a Mac with computer use on)
   watch.rs           — File watcher for auto-sync (notify + debounce): watches every location the
                        source reads (per-tool source_locations + source_files()), .conformerc.toml and
                        AGENTS.md; an existing directory recursively, a file or missing path through its
@@ -201,7 +206,7 @@ src/
                        marketplace .agents/plugins/marketplace.json (merged_marketplace: only entries pointing
                        at conforme's bundles are its own) and switched by [plugins."<p>@<marketplace>"] in
                        .codex/config.toml (merge_codex_plugins_toml, composed with the MCP merge)
-    opencode.rs     — OpenCode 2 only: reads AGENTS.md natively (no CLAUDE.md / CONTEXT.md fallback); agents
+    opencode.rs     — OpenCode 2 only: reads AGENTS.md natively (else CLAUDE.md; no CONTEXT.md fallback); agents
                        written to .opencode/agents/<name>.md only, read from .opencode/agents/, .opencode/agent/
                        and the opencode.json `agents` key together (markdown wins; built-in
                        overrides skipped); an agent named like a built-in one (build, plan, …) is never written;
@@ -218,7 +223,8 @@ src/
                        names (AGENTS.md among them is read with the AGENTS.md convention); remote agents
                        (`kind: remote`, or an agent card without `kind`) and `_` drafts left alone
     zed.rs          — Zed AI: .rules file
-    kiro.rs         — Kiro (AWS): .kiro/steering/*.md (inclusion/fileMatchPattern)
+    kiro.rs         — Kiro (AWS): .kiro/steering/*.md (inclusion/fileMatchPattern); skills read from the
+                       shared .agents/skills/ only when .kiro/skills/ has none (a source_files() entry then)
     deepseek.rs     — DeepSeek Harness (dsh): reads AGENTS.md natively; skills at .dsh/skills/<name>/SKILL.md
     vibe.rs         — Mistral Vibe: reads AGENTS.md natively; .vibe/skills/, .vibe/agents/<name>.toml subagents
                        (other agent files are the user's modes; built-in agent names never written), MCP merged

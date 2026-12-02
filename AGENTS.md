@@ -90,7 +90,9 @@ trait's `generate` / `warnings` flatten what a tool cannot hold
 marketplace (`## Marketplace: m` declares it), synced between Claude Code and
 Copilot `enabledPlugins` / `extraKnownMarketplaces` and Codex `[plugins]`
 (`src/marketplaces.rs`). A bundle's hooks are translated between Claude Code,
-Vibe and Antigravity (`src/hooks.rs`); the project's own hooks (`## Hook:`,
+Vibe and Antigravity (`src/hooks.rs`), its MCP servers' plugin root per tool
+(`plugins::bundle_mcp_servers`), and `migrate` writes bundles to an output
+that holds them; the project's own hooks (`## Hook:`,
 `.claude/settings.json` `hooks`, …) only with `hooks = true`, into Claude
 Code, Copilot, Codex, Antigravity and Vibe (`AiToolAdapter::holds_hooks`);
 see `docs/plugins.md`.
@@ -183,10 +185,11 @@ exists that the source does not read. `--dry-run` reports identical files as
 `AiToolAdapter::source_files(project_root)` lists what `read()` loads outside
 the tool's managed directories, only paths that exist and are used: Claude Code
 `CLAUDE.md` (or `AGENTS.md` + `.claude/AGENTS.md` in the fallback), Codex
-`AGENTS.md`, OpenCode `AGENTS.md`, Kilo the first of
+`AGENTS.md`, OpenCode the first of `AGENTS.md` / `CLAUDE.md`, Kilo the first of
 `AGENTS.md` / `CLAUDE.md` / `CONTEXT.md` plus its rule directories, Vibe
 `AGENTS.md` plus `.agents/skills` when `.vibe/skills` has none, DeepSeek the first of `AGENTS.md` /
-`CLAUDE.md` plus `.agents/skills` when `.dsh/skills` has none, Gemini CLI its
+`CLAUDE.md` plus `.agents/skills` when `.dsh/skills` has none, Kiro `.agents/skills`
+when `.kiro/skills` has none, Gemini CLI its
 existing context files, Devin `global_rules.md` and `.windsurfrules`, Cursor `.cursorrules`, Antigravity CLI the first of `AGENTS.md` / `GEMINI.md`, Zoo Code
 `.roorules`. With that tool as the source no target writes them
 (`sync::target_files` / `write_target`), `remove`/`migrate` never delete them,
@@ -341,7 +344,7 @@ Managed by semantic-release. The `.version-hook.sh` script updates `Cargo.toml` 
 - Tools with their own tool vocabulary (Claude Code, Gemini CLI, Kiro, Mistral Vibe) get translated `tools` lists (`TOOL_EQUIVALENTS`, MCP names respelled), never names copied verbatim from another host; a `model` another tool cannot use is left out (`claude_model`, `gemini_model`, `opencode_model`, `kiro_model`, `copilot_model`, `cursor_model`)
 - Skill and agent names go through `sanitize_name` (kebab-case ASCII, at most 64 characters), rule file names through `rule_file_name`, and MCP strings through `EnvRefStyle` so `${VAR}` becomes each tool's own reference syntax
 - A tool that reads `AGENTS.md` itself in a project returns `true` from `reads_agents_md(project_root)` (always for Codex, OpenCode, DeepSeek, Mistral Vibe, Kilo Code; Claude Code without `CLAUDE.md`; Gemini CLI when `context.fileName` names it) and reads it with `markdown::read_native_agents_md`; renaming a tool id adds it to `project_config::RENAMED_IDS`
-- A file or directory `read()` loads outside the tool's managed directories (a native or fallback `AGENTS.md` / `CLAUDE.md`, Gemini's context files, Devin's `global_rules.md` / `.windsurfrules`, Zoo's `.roorules`, DeepSeek's and Vibe's `.agents/skills` fallback, Kilo's rule directories) MUST be returned by `source_files(project_root)` when it exists and is used, so that with the tool as source no target writes it, `remove`/`migrate` never delete it and `gitignore install` never ignores it; a new read location also goes into `watch::source_locations`
+- A file or directory `read()` loads outside the tool's managed directories (a native or fallback `AGENTS.md` / `CLAUDE.md`, Gemini's context files, Devin's `global_rules.md` / `.windsurfrules`, Zoo's `.roorules`, DeepSeek's, Vibe's and Kiro's `.agents/skills` fallback, Kilo's rule directories) MUST be returned by `source_files(project_root)` when it exists and is used, so that with the tool as source no target writes it, `remove`/`migrate` never delete it and `gitignore install` never ignores it; a new read location also goes into `watch::source_locations`
 - A server entry conforme cannot express (no `command` — a string, OpenCode's array or Zed's legacy `{path, args, env}` — no URL, or Claude `type: "sdk"`) is skipped on read and kept on write (`json_settings::is_expressible_server`); a disabled one only in a tool whose own toggle it is (`ServerShape.toggle`)
 
 ## Rule: rust-conventions

@@ -1,5 +1,5 @@
 ---
-allowed-tools: Read Grep Glob Bash WebFetch WebSearch Edit Write
+allowed-tools: Read, Grep, Glob, Bash, WebFetch, WebSearch, Edit, Write
 description: Verify conforme's provider adapters online, against each tool's live docs, changelog and source fetched during the run; prove every tool's copy of every skill matches the source; fix what drifted, restamp every provider doc and ship it, merged, without stopping to ask
 disable-model-invocation: true
 name: verify-providers

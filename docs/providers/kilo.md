@@ -2,7 +2,7 @@
 
 > Open-source coding agent, a fork of OpenCode: the `kilo` CLI and the VS Code extension built on it read the same project files. Source: `--from kilo`
 
-**Last verified online:** 2026-11-12, against Kilo Code 7.8.27 (https://github.com/Kilo-Org/kilocode/releases)
+**Last verified online:** 2026-12-02, against Kilo Code 7.8.40 (https://github.com/Kilo-Org/kilocode/releases)
 
 ## Official docs
 
@@ -57,8 +57,9 @@ None: every rule file and the instruction file are always loaded.
 - **Root `opencode.json`.** Kilo also loads the root `opencode.json(c)`, so an OpenCode config there that holds `{env:VAR}` makes Kilo refuse the whole project config. conforme's OpenCode target always writes `.opencode/opencode.json(c)`, which Kilo never reads, and never touches the root file, so both tools work side by side; for a root `opencode.json` that holds references (hand-written, or left by a conforme version that wrote there), `sync` and `migrate` warn. Kilo 7.8.15 normalizes OpenCode 2's `mcp.servers` (`disabled`) and `agents` (`system`) in that file (`kilo debug config`); conforme's Kilo reader reads only the OpenCode 1 `mcp` and `agent` keys there (known gap)
 - Skill frontmatter has no manual-invocation key in Kilo; `disable-model-invocation` is written for the other readers and is harmless
 - Kilo also discovers skills in `.claude/skills/` and `.agents/skills/`: when Claude Code or Codex is synced too, the same skill exists in several roots, and Kilo keeps one copy per name (`kilo debug skill` lists each once, checked with 7.8.8). Kilo ships a built-in `kilo-config` skill that a synced skill of that name would override
+- The skills page says `.claude/skills/` is "loaded when Claude Code Compatibility is enabled" (https://kilo.ai/docs/customize/skills), while the source scans it unless `disableClaudeCodeSkills` is set (`packages/opencode/src/skill/index.ts`: `disableClaudeCodeSkills ? [AGENTS_EXTERNAL_DIR] : [CLAUDE_EXTERNAL_DIR, AGENTS_EXTERNAL_DIR]`) (docs versus source)
 - Kilo loads the legacy `.kilocoderules`, `.kilocoderules-<mode>` and the mode rule directories `.kilo/rules-<mode>/` and `.kilocode/rules-<mode>/` (`packages/opencode/src/kilocode/rules-migrator.ts`); conforme reads none of them (known gap)
-- A local MCP server accepts `env` as an alias of `environment` but has no `cwd` (`packages/core/src/v1/config/mcp.ts`); conforme writes `environment` and no `cwd`
+- A local MCP server accepts `env` as an alias of `environment`, and `cwd`: "Working directory for the MCP server process. Relative paths resolve from the workspace directory." (`packages/core/src/v1/config/mcp.ts`; honored since v7.8.40, #16475: "Honor the configured working directory of a local MCP server"). conforme writes `environment` and no `cwd`, and keeps a user's `cwd` on merge (it is not among the shape's owned keys)
 - A legacy SSE server is written as `type: "remote"`: Kilo Code, like OpenCode 1, tries streamable HTTP and then SSE on a `remote` URL (opencode v1.18.35 `packages/opencode/src/mcp/index.ts:269-289`; OpenCode 2 speaks streamable HTTP only, see [opencode.md](opencode.md)), and the server reads back as streamable HTTP, since there is no SSE marker (documented, not modelled)
 - Kilo also loads Claude-style `mcpServers` from project `.kilocode/mcp.json` then `.kilo/mcp.json` ("Check .kilo/mcp.json and .kilocode/mcp.json for project-level settings", `packages/opencode/src/kilocode/mcp-migrator.ts` at v7.8.18). conforme neither reads nor writes them, so with Kilo as the source a server kept only there is not synced (known gap)
 - https://kilo.ai/docs/customize/agents-md names an `AGENT.md` fallback that Kilo's source does not read (its fallbacks are `CLAUDE.md` and `CONTEXT.md`, `session/instruction.ts`); conforme follows the source

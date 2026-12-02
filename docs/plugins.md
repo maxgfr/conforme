@@ -38,9 +38,10 @@ vocabulary, command, timeout) are translated into each bundle format
 | | Claude Code | Mistral Vibe | Antigravity CLI |
 |---|---|---|---|
 | File | `hooks/hooks.json`, `{"hooks": {Event: [{matcher, hooks: [{type: "command", command, timeout}]}]}}` ([components](https://code.claude.com/docs/en/plugins/components.md)) | `ai.mistral.vibe/hooks.toml`, `[[hooks]]` `name`, `type`, `match`, `command`, `timeout` (the manifest gets the `ai.mistral.vibe` block) | `hooks.json`, `{"conforme": {"PreToolUse": [{matcher, hooks: [...]}], "SessionStart": [{type, command, timeout}]}}` ([hooks](https://antigravity.google/docs/hooks/)) |
-| Events | all | `PreToolUse` → `pre_tool`, `PostToolUse` → `post_tool`, `Stop` → `post_agent` (`HookType`, `vibe/core/hooks/models.py`, the mapping Vibe applies to a Claude Code plugin's hooks) | `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop` |
-| Matcher | as written | each tool name in Vibe's (`Bash` → `bash`, `Edit\|Write` → `re:^(edit\|write_file)$`) | each tool name in Antigravity's, as `agy plugin validate` names them (`Bash` → `run_command`, `Read` → `view_file\|read_file`, …) |
+| Events | all | `PreToolUse` → `pre_tool`, `PostToolUse` → `post_tool`, `Stop` → `post_agent` (the mapping Vibe applies to a Claude Code plugin's hooks), `SessionStart` → `session_start`, `SessionEnd` → `session_end` (`HookType`, `vibe/core/hooks/models.py`, Vibe 3.2.0); a session hook with a matcher is left out (Vibe matches its own sources and reasons: `startup`, `resume`, `clear`, `fork`; `exit`, `clear`, `other`) | `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop` |
+| Matcher | as written | each tool name in Vibe's (`Bash` → `bash`, `Edit\|Write` → `re:^(edit\|write_file)$`) | each tool name in Antigravity's, as `agy plugin validate` names them (`Bash` → `run_command`, `Read` → `read_file`, …; the retired `view_file`, `write_to_file`, `replace_file_content` read back only) |
 | Plugin root | `${CLAUDE_PLUGIN_ROOT}` | `${PLUGIN_ROOT}` (set for plugin hooks) | `${PLUGIN_ROOT}` (set in hook environments since 1.5.3) |
+| Plugin root in MCP servers | `${CLAUDE_PLUGIN_ROOT}` | `${PLUGIN_ROOT}` in `args` and `env`, a command in the plugin root as `./<path>` (`_native.py`) | `${PLUGIN_ROOT}` in `args` and `env`, a command as `./<path>` (`agy plugin validate --strict` refuses `${CLAUDE_PLUGIN_ROOT}` and warns that `${PLUGIN_ROOT}` is not expanded in `command`) |
 
 A hook on an event the format lacks, or whose matcher names a tool it has no
 equivalent for (`TodoWrite`, an `mcp__…` pattern), is left out with a warning.
@@ -74,9 +75,10 @@ the plugin is then not written there (warned). A folder holding both a root
 `SKILL.md` and a manifest, which Claude Code loads as a skill and as a plugin,
 is read as both, and the skill elsewhere carries none of the plugin's files.
 
-`migrate` carries a plugin's content to its output as plain items, and never
-deletes a source bundle: its hooks, scripts and the items that need its folder
-have nowhere else to go.
+`migrate` writes a plugin to an output that holds bundles (Vibe, Antigravity,
+Codex) as a bundle, as `sync` does, and to any other output as plain items;
+it never deletes a source bundle: its hooks, scripts and the items that need
+its folder have nowhere else to go.
 
 The generated bundles were checked with `claude plugin validate --strict`,
 `agy plugin validate --strict` and Vibe 3.1.0's own plugin resolver.
@@ -95,7 +97,11 @@ project root, so it does not show it. conforme writes, per plugin:
 
 - the bundle in `.codex/plugins/<plugin>/` (`plugins::CODEX_PLUGINS`): an Agent
   Plugins 1.0 `plugin.json`, `skills/` and an Agent Plugins `mcp.json` (`$schema`,
-  `type` per server; Codex has no SSE, so an SSE server is streamable HTTP).
+  `type` per server; Codex has no SSE, so an SSE server is streamable HTTP;
+  `${PLUGIN_ROOT}` / `${PLUGIN_DATA}` in `args` and `env`, a command in the
+  plugin root as `./<path>`: Codex expands only those placeholders and takes
+  "a bare executable name or a contained `./` path" as a command,
+  `codex-rs/codex-mcp/src/agent_plugin_config.rs`, main on 2026-12-02).
   Codex gives `.codex/plugins/` no other meaning (its cache is
   `$CODEX_HOME/plugins/cache/`). A Codex plugin holds no subagents nor rules,
   so Codex gets those as its own agents and through AGENTS.md;
@@ -151,7 +157,7 @@ and the matcher use Claude Code's names.
 | GitHub Copilot | `.github/copilot/settings.json` `hooks`, "keyed by event name. Uses the same schema as `.github/hooks/*.json` files" ([config directory](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference)): one flat entry per hook (`type`, `command`, `matcher`, `timeoutSec`) under the Claude Code event name, which selects Claude Code's tool names in matchers ([hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference)) | the `hooks` key; only `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop` and `SessionStart`, the Claude Code names `copilot help config` (CLI 1.0.109) maps, since "any item-level validation error rejects the whole `hooks` field"; nothing is written there when Claude Code is the source, since Copilot CLI reads `.claude/settings.json` hooks itself. Copilot's cloud agent reads only `.github/hooks/*.json` |
 | Codex | `.codex/hooks.json`, Claude Code's shape ([hooks](https://learn.chatgpt.com/docs/hooks)) | the `hooks` key; Codex runs a project hook once it is trusted and approved (`/hooks`); a hook on an event Codex lacks (`Notification`, `PostToolUseFailure`, `PermissionDenied`: `HookEventsToml` in `codex-rs/protocol/src/hooks.rs` ignores such a key silently) is left out with a warning |
 | Antigravity CLI | `.agents/hooks.json` ([hooks](https://antigravity.google/docs/hooks/)) | the `conforme` group only; `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop`, tool names as `agy plugin validate` gives them |
-| Mistral Vibe | `.vibe/hooks.toml` ([hooks](https://docs.mistral.ai/vibe/code/cli/hooks)) | the hooks named `conforme-…`; `pre_tool`, `post_tool`, `post_agent`, the three Vibe's own Claude Code importer maps (Vibe 3.1.1 added `pre_agent`, `notification`, `session_start`, `session_end`, fired by its app server), tool names in Vibe's; checked with Vibe 3.1.2's `load_hooks_file` |
+| Mistral Vibe | `.vibe/hooks.toml` ([hooks](https://docs.mistral.ai/vibe/code/cli/hooks)) | the hooks named `conforme-…`; `pre_tool`, `post_tool`, `post_agent`, the three Vibe's own Claude Code importer maps, and `session_start`, `session_end` (a session hook with a matcher left out with a warning: Vibe matches its own sources and reasons); tool names in Vibe's; checked with Vibe 3.1.2's `load_hooks_file` |
 | Cursor, Devin | not written | both load Claude Code's `.claude/settings.json` hooks themselves ([Cursor](https://cursor.com/docs/reference/third-party-hooks), [Devin](https://docs.devin.ai/cli/extensibility/hooks/overview)) |
 | every other tool | not written | `sync` names the hooks it does not get (Gemini CLI and Kiro have their own formats, not written yet; OpenCode and Kilo Code only run hooks from code plugins; Zed has only task hooks (`create_worktree` in `.zed/tasks.json`), no agent hooks; Zoo Code has none; DeepSeek Harness only opt-in experimental bridges that read a Claude Code or Codex hooks file you point them at) |
 

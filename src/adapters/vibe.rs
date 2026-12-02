@@ -8,8 +8,11 @@ use crate::config::NormalizedConfig;
 ///
 /// Vibe reads `AGENTS.md` natively (from the working directory up to the
 /// trusted root) and has no per-rule files. Skills live in
-/// `.vibe/skills/<name>/SKILL.md` (then the shared `.agents/skills`),
-/// subagents in `.vibe/agents/<name>.toml`, and MCP servers in the
+/// `.vibe/skills/<name>/SKILL.md`; Vibe also loads the shared
+/// `.agents/skills` whenever it exists, after `.vibe/skills`, so a skill of
+/// the same name in `.vibe/skills` wins (`find_local_config_dirs`,
+/// `vibe/core/paths/_local_config_files.py:74-97`; `_discover_skills`,
+/// `vibe/core/skills/manager.py:289-304`, Vibe 3.2.0). Subagents in `.vibe/agents/<name>.toml`, and MCP servers in the
 /// `[[mcp_servers]]` array of the project `.vibe/config.toml`, a file that
 /// also holds the user's own settings. Project files load only in a folder
 /// the user trusted.
@@ -18,18 +21,25 @@ pub struct VibeAdapter;
 /// Vibe reads `AGENTS.md` and no other instruction file.
 const INSTRUCTION_FILES: &[&str] = &["AGENTS.md"];
 
-/// Vibe's built-in agents (`BuiltinAgentName`): a custom file of that name
-/// replaces the built-in one, so a synced subagent there would remove a mode
-/// (and `accept-edits`, the default start agent, would stop Vibe starting).
-/// Vibe 3 has no built-in `plan` agent any more ("Vibe has no built-in `plan`
-/// agent", https://docs.mistral.ai/vibe/code/cli/agents).
+/// Names a synced subagent may not take in `.vibe/agents/`. Vibe's built-in
+/// agents (`BuiltinAgentName` in Vibe 3.2.0 `vibe/core/agents/models.py`:
+/// `default`, `explore`, `lean`) are replaced by a custom file of that name;
+/// `default` is "the standard agent, used when `default_agent` is unset"
+/// (https://docs.mistral.ai/vibe/code/cli/agents), so a subagent there would
+/// become the start agent and Vibe would fail (a subagent cannot start a
+/// session). The approval policies (`ApprovalPolicyName`: ask, accept-edits,
+/// smart-approve, auto-approve) are no agents since Vibe 3.1.4, and "a
+/// project's `.vibe/agents/` can no longer redefine an approval policy
+/// (`ask.toml`, `auto-approve.toml`, ...): the file is ignored with a config
+/// issue" (CHANGELOG 3.1.4). Vibe 3 has no built-in `plan` agent any more.
 const BUILTIN_AGENTS: &[&str] = &[
+    "default",
+    "explore",
+    "lean",
     "ask",
     "accept-edits",
     "smart-approve",
     "auto-approve",
-    "explore",
-    "lean",
 ];
 
 /// An agent file Vibe refuses to load: "The name `main` is reserved, so don't
@@ -121,9 +131,10 @@ fn config_path(project_root: &Path) -> PathBuf {
     project_root.join(".vibe").join("config.toml")
 }
 
-/// The skills in `.vibe/skills`; the shared `.agents/skills` root is read
-/// only when there are none (as for DeepSeek), so a Codex or Zed copy
-/// there is not taken for the source's own.
+/// The skills in `.vibe/skills`. Vibe loads `.agents/skills` too, but
+/// conforme reads that shared root only when `.vibe/skills` has none (as
+/// for DeepSeek): Codex, Zed and Antigravity write their copies there, and
+/// those are not taken for Vibe's own.
 fn own_skills(project_root: &Path) -> Result<Vec<crate::config::NormalizedSkill>> {
     crate::skills::read_skills_from_dir(&project_root.join(".vibe").join("skills"))
 }
@@ -220,7 +231,8 @@ impl AiToolAdapter for VibeAdapter {
                 ));
             } else if is_builtin_agent(&name) {
                 warnings.push(format!(
-                    "agent {name} is not written: a file of that name would replace Vibe's built-in agent"
+                    "agent {name} is not written: Vibe reserves that name for a built-in agent or \
+                     approval policy, which a file of that name would replace or Vibe would ignore"
                 ));
             }
         }
@@ -431,6 +443,11 @@ mod tests {
                     name: "main".to_string(),
                     ..Default::default()
                 },
+                // `default` is Vibe's start agent: a subagent cannot replace it.
+                NormalizedAgent {
+                    name: "default".to_string(),
+                    ..Default::default()
+                },
                 // Vibe 3 has no built-in `plan` agent: one is written.
                 NormalizedAgent {
                     name: "plan".to_string(),
@@ -461,9 +478,10 @@ mod tests {
             ..Default::default()
         };
         let warnings = VibeAdapter.warnings(Path::new("/tmp/test"), &config);
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
         assert!(warnings[0].starts_with("agent main is not written: Vibe reserves"));
-        assert!(warnings[1].starts_with("MCP server files:"));
+        assert!(warnings[1].starts_with("agent default is not written: Vibe reserves"));
+        assert!(warnings[2].starts_with("MCP server files:"));
         let files = VibeAdapter
             .generate(Path::new("/tmp/test"), &config)
             .unwrap();

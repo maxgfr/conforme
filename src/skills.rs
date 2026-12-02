@@ -566,9 +566,10 @@ pub enum ManualInvocation {
 pub struct SkillShape {
     /// Skills directory, relative to the project root.
     pub dir: &'static str,
-    /// Whether `allowed-tools` is written (space-separated): only Claude Code
-    /// and Copilot read it as a list of tool names.
-    pub allowed_tools: bool,
+    /// The separator `allowed-tools` is written with, if it is written at
+    /// all: only Claude Code (space-separated) and Copilot (comma-separated)
+    /// read it as a list of tool names.
+    pub allowed_tools: Option<&'static str>,
     pub manual: ManualInvocation,
     /// Whether the Codex policy sidecar (`agents/openai.yaml`) is created for
     /// a manual skill; elsewhere an existing one is only kept in step (see
@@ -579,7 +580,7 @@ pub struct SkillShape {
 const fn shape(dir: &'static str) -> SkillShape {
     SkillShape {
         dir,
-        allowed_tools: false,
+        allowed_tools: None,
         manual: ManualInvocation::DisableModelInvocation,
         create_policy: false,
     }
@@ -587,15 +588,17 @@ const fn shape(dir: &'static str) -> SkillShape {
 
 /// Claude Code `.claude/skills/`.
 pub const CLAUDE_SKILLS: SkillShape = SkillShape {
-    allowed_tools: true,
+    allowed_tools: Some(" "),
     ..shape(".claude/skills")
 };
 /// GitHub Copilot `.github/skills/` (the same location for Copilot CLI and the
 /// cloud agent): `name` and `description` required, `allowed-tools`
-/// pre-approves tools. Prompt files (`.github/prompts/`) are a separate VS
-/// Code feature, not Copilot's skills format.
+/// pre-approves tools, a "Comma-separated list or YAML array of tools"
+/// (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference).
+/// Prompt files (`.github/prompts/`) are a separate VS Code feature, not
+/// Copilot's skills format.
 pub const COPILOT_SKILLS: SkillShape = SkillShape {
-    allowed_tools: true,
+    allowed_tools: Some(", "),
     ..shape(".github/skills")
 };
 /// The shared `.agents/skills/` Codex scans (Zed and Antigravity CLI read it
@@ -671,11 +674,13 @@ pub fn generate_skills_in(
             "description".to_string(),
             serde_norway::Value::String(description_or_name(&skill.description, &skill.name)),
         );
-        if shape.allowed_tools && !skill.allowed_tools.is_empty() {
-            fields.insert(
-                "allowed-tools".to_string(),
-                serde_norway::Value::String(skill.allowed_tools.join(" ")),
-            );
+        if let Some(separator) = shape.allowed_tools {
+            if !skill.allowed_tools.is_empty() {
+                fields.insert(
+                    "allowed-tools".to_string(),
+                    serde_norway::Value::String(skill.allowed_tools.join(separator)),
+                );
+            }
         }
         match shape.manual {
             ManualInvocation::DisableModelInvocation => add_invocation_fields(&mut fields, skill),
@@ -1838,7 +1843,11 @@ mod tests {
             name: "Deploy App".to_string(),
             description: "Deploy the app".to_string(),
             content: "Run npm run deploy".to_string(),
-            allowed_tools: vec!["shell".to_string(), "bash".to_string()],
+            allowed_tools: vec![
+                "shell".to_string(),
+                "bash".to_string(),
+                "Bash(git add:*)".to_string(),
+            ],
             ..Default::default()
         }];
         let files = generate_skills(Path::new("/tmp/test"), &skills, &COPILOT_SKILLS).unwrap();
@@ -1850,8 +1859,24 @@ mod tests {
             .ends_with(".github/skills/deploy-app/SKILL.md"));
         assert!(files[0].1.contains("name: deploy-app"));
         assert!(files[0].1.contains("description: Deploy the app"));
-        assert!(files[0].1.contains("allowed-tools: shell bash"));
+        // "Comma-separated list or YAML array of tools" (Copilot CLI
+        // command reference), read back whole.
+        assert!(
+            files[0]
+                .1
+                .contains("allowed-tools: shell, bash, Bash(git add:*)")
+                || files[0]
+                    .1
+                    .contains("allowed-tools: 'shell, bash, Bash(git add:*)'"),
+            "{}",
+            files[0].1
+        );
         assert!(files[0].1.contains("Run npm run deploy"));
+        let (fields, _) = crate::frontmatter::parse(&files[0].1).unwrap();
+        assert_eq!(
+            parse_frontmatter_tool_list(fields.get("allowed-tools")),
+            skills[0].allowed_tools
+        );
     }
 
     #[test]

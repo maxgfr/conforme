@@ -578,18 +578,23 @@ fn test_kilo_reads_rules_legacy_locations_and_keeps_its_settings() {
 }
 
 #[test]
-fn test_opencode_reads_agents_md_only() {
-    // OpenCode 2 "currently only discovers AGENTS.md": OpenCode 1's
-    // CLAUDE.md and CONTEXT.md fallbacks are gone.
+fn test_opencode_reads_agents_md_else_claude_md() {
+    // "In any directory without an `AGENTS.md`, OpenCode reads `CLAUDE.md`
+    // instead" (https://opencode.ai/docs/instructions/, again since v2.3.1);
+    // OpenCode 1's CONTEXT.md fallback is gone.
     let adapter = conforme::adapters::opencode::OpenCodeAdapter;
     let dir = TempDir::new().unwrap();
     fs::create_dir_all(dir.path().join(".opencode")).unwrap();
-    fs::write(dir.path().join("CLAUDE.md"), "Claude.\n").unwrap();
     fs::write(dir.path().join("CONTEXT.md"), "Legacy context.\n").unwrap();
-
-    let config = adapter.read(dir.path()).unwrap();
-    assert_eq!(config.instructions, "");
+    assert_eq!(adapter.read(dir.path()).unwrap().instructions, "");
     assert!(adapter.source_files(dir.path()).is_empty());
+
+    fs::write(dir.path().join("CLAUDE.md"), "Claude.\n").unwrap();
+    assert_eq!(adapter.read(dir.path()).unwrap().instructions, "Claude.");
+    assert_eq!(
+        adapter.source_files(dir.path()),
+        vec![dir.path().join("CLAUDE.md")]
+    );
 
     fs::write(dir.path().join("AGENTS.md"), "Agents.\n").unwrap();
     assert_eq!(adapter.read(dir.path()).unwrap().instructions, "Agents.");
