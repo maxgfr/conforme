@@ -34,6 +34,11 @@ impl AiToolAdapter for KiroAdapter {
             false,
             "Kiro",
         )
+        .into_iter()
+        .chain(config.skills.iter().filter(|skill| skill.manual_invocation).map(|skill| {
+            format!("Kiro documents no manual-only skill switch: {} may be invoked automatically", skill.name)
+        }))
+        .collect()
     }
 
     fn name(&self) -> &str {
@@ -315,6 +320,22 @@ mod tests {
 
     /// Kiro CLI 3.7.1+ loads `.agents/skills/`, a `.kiro/skills/` skill
     /// winning: the shared root is read only when `.kiro/skills` has none.
+    #[test]
+    fn test_manual_skill_warning() {
+        let config = NormalizedConfig {
+            skills: vec![crate::config::NormalizedSkill {
+                name: "manual-skill".into(),
+                manual_invocation: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(KiroAdapter
+            .warnings(Path::new("/tmp/test"), &config)
+            .iter()
+            .any(|w| w.contains("manual-skill") && w.contains("automatically")));
+    }
+
     #[test]
     fn test_read_falls_back_to_shared_skills_root() {
         let tmp = tempfile::tempdir().unwrap();

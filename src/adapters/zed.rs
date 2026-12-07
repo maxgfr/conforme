@@ -5,10 +5,23 @@ use crate::adapters::{AiToolAdapter, ManagedDir};
 use crate::config::NormalizedConfig;
 
 /// Zed AI adapter.
-/// Uses .rules as primary file.
-/// Fallback priority: .rules → .cursorrules → .windsurfrules → .clinerules → .github/copilot-instructions.md → AGENT.md → AGENTS.md → CLAUDE.md → GEMINI.md
-/// Single file, no per-rule frontmatter.
+/// Uses a single instruction file, no per-rule frontmatter. Generates
+/// `.rules`, and reads the first matching project instruction file.
 pub struct ZedAdapter;
+
+/// Zed Agent's project instruction search order (the first match wins):
+/// https://zed.dev/docs/ai/instructions#project-instructions
+const INSTRUCTION_FILES: &[&str] = &[
+    ".rules",
+    ".cursorrules",
+    ".windsurfrules",
+    ".clinerules",
+    ".github/copilot-instructions.md",
+    "AGENT.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+];
 
 impl AiToolAdapter for ZedAdapter {
     fn name(&self) -> &str {
@@ -20,7 +33,17 @@ impl AiToolAdapter for ZedAdapter {
     }
 
     fn detect(&self, project_root: &Path) -> bool {
-        project_root.join(".rules").exists()
+        project_root.join(".rules").is_file() || project_root.join(".zed").is_dir()
+    }
+
+    fn source_files(&self, project_root: &Path) -> Vec<PathBuf> {
+        crate::adapters::first_existing_file(project_root, INSTRUCTION_FILES)
+    }
+
+    fn reads_agents_md(&self, project_root: &Path) -> bool {
+        self.source_files(project_root)
+            .first()
+            .is_some_and(|path| path == &project_root.join("AGENTS.md"))
     }
 
     fn capabilities(&self) -> crate::adapters::AdapterCapabilities {
@@ -85,12 +108,7 @@ impl AiToolAdapter for ZedAdapter {
     }
 
     fn read(&self, project_root: &Path) -> Result<NormalizedConfig> {
-        let rules_file = project_root.join(".rules");
-        let instructions = if rules_file.exists() {
-            crate::config::read_text(&rules_file)?.trim().to_string()
-        } else {
-            String::new()
-        };
+        let instruction_files = self.source_files(project_root);
 
         // Read skills (.agents/skills/) and MCP servers (.zed/settings.json) back.
         let skills =
@@ -102,13 +120,19 @@ impl AiToolAdapter for ZedAdapter {
             mcp_servers = crate::mcp::ZED_SHAPE.read_file(&settings)?;
         }
 
-        Ok(NormalizedConfig {
-            instructions,
-            rules: Vec::new(),
+        let mut config = NormalizedConfig {
             skills,
             mcp_servers,
             ..Default::default()
-        })
+        };
+        if let Some(path) = instruction_files.first() {
+            if path == &project_root.join("AGENTS.md") {
+                // AGENTS.md follows conforme's normalized section convention.
+                return crate::markdown::read_agents_md_files(&instruction_files, config);
+            }
+            config.instructions = crate::config::read_text(path)?.trim().to_string();
+        }
+        Ok(config)
     }
 
     fn generate_flat(
@@ -165,6 +189,63 @@ mod tests {
 
     fn make_adapter() -> ZedAdapter {
         ZedAdapter
+    }
+
+    #[test]
+    fn test_detect_rules_or_zed_directory() {
+        let adapter = make_adapter();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        // A generic instruction file is not evidence that a project uses Zed.
+        std::fs::write(root.join("AGENTS.md"), "Instructions").unwrap();
+        assert!(!adapter.detect(root));
+        std::fs::create_dir(root.join(".zed")).unwrap();
+        assert!(adapter.detect(root));
+        std::fs::remove_dir(root.join(".zed")).unwrap();
+        std::fs::write(root.join(".rules"), "Zed instructions").unwrap();
+        assert!(adapter.detect(root));
+    }
+
+    #[test]
+    fn test_read_agents_md_fallback() {
+        let adapter = make_adapter();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::write(
+            root.join("AGENTS.md"),
+            "General instructions.\n\n## Rule: TypeScript\n<!-- activation: glob **/*.ts -->\nUse strict mode.\n",
+        )
+        .unwrap();
+        assert!(adapter.reads_agents_md(root));
+        assert_eq!(adapter.source_files(root), vec![root.join("AGENTS.md")]);
+        let config = adapter.read(root).unwrap();
+        assert_eq!(config.instructions.trim(), "General instructions.");
+        assert_eq!(config.rules.len(), 1);
+        assert_eq!(config.rules[0].name, "TypeScript");
+        assert_eq!(config.rules[0].content.trim(), "Use strict mode.");
+        assert!(matches!(
+            config.rules[0].activation,
+            ActivationMode::GlobMatch(_)
+        ));
+    }
+
+    #[test]
+    fn test_instruction_precedence() {
+        let adapter = make_adapter();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        // Each first existing file wins, including the legacy fallbacks.
+        std::fs::create_dir(root.join(".github")).unwrap();
+        for name in INSTRUCTION_FILES.iter().rev() {
+            std::fs::write(root.join(name), format!("Instructions from {name}")).unwrap();
+            assert_eq!(adapter.source_files(root), vec![root.join(name)]);
+            assert_eq!(adapter.reads_agents_md(root), *name == "AGENTS.md");
+            let config = adapter.read(root).unwrap();
+            assert_eq!(
+                config.instructions.trim(),
+                format!("Instructions from {name}")
+            );
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 > DeepSeek's open-source agent harness (`dsh`), in preview. Source: `--from deepseek`
 
-**Last verified online:** 2026-12-02, against DeepSeek Harness v0.2.3-alpha.3 (https://github.com/deepseek-ai/deepseek-harness/releases)
+**Last verified online:** 2026-12-07, against DeepSeek Harness v0.2.3-alpha.4 (https://github.com/deepseek-ai/deepseek-harness/releases)
 
 ## Official docs
 
@@ -23,6 +23,8 @@
 - MCP subsystem (one client entry per server): https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/mcp.md
 - CLI help (`dsh --dump-config`): https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cli-help.md
 - Agent preset registry (presets are plugin rows): https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset-registry/README.md
+
+The v0.2.3-alpha.4 release (2026-12-05) adds experimental remote environments and session resumption; neither changes the project instruction/skill paths nor introduces a project file for portable MCP or subagents (https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.4).
 
 ## Config files
 
@@ -164,3 +166,7 @@ no default composition mounts them, so conforme writes no hooks for it.
   credentials live in the harness home (`settings.yaml`, `.credentials.yaml`)
 - The skill catalog shown to the model bounds each description by `catalogDescriptionMaxLength` ("default `500`", skills reference above); a longer one is cut, not dropped: whitespace is collapsed, then the text is cut to `maxLength-3` characters plus `...` (`packages/skill/tool-skill/src/index.ts:28,393-396` at v0.2.1-alpha.3, https://github.com/deepseek-ai/deepseek-harness)
 - Since v0.2.2-alpha.2 the `maxBytes` budget applies to each instruction chain, global and project ("Budget global and project AGENTS.md chains separately"; `packages/context/agent-instructions/README.md`: "Cap on each instruction chain")
+
+## Live check
+
+2026-12-07: project format verified from upstream documentation and tagged source; no native CLI runtime witness in this audit.

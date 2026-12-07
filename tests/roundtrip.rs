@@ -881,7 +881,7 @@ fn test_vibe_builtin_agent_names_are_left_to_vibe() {
             "smart-approve",
             "auto-approve",
             "explore",
-            "lean",
+            "default",
         ]
         .into_iter()
         .map(agent)
@@ -897,6 +897,23 @@ fn test_vibe_builtin_agent_names_are_left_to_vibe() {
     let written = adapter.generate(dir.path(), &plan).unwrap();
     assert_eq!(written.len(), 1);
     assert!(written[0].0.ends_with(".vibe/agents/plan.toml"));
+
+    // Vibe 3.2.1 removed the built-in Lean agent. A custom subagent with
+    // that name must be generated and must round-trip.
+    let lean = NormalizedConfig {
+        agents: vec![agent("lean")],
+        ..Default::default()
+    };
+    let written = adapter.generate(dir.path(), &lean).unwrap();
+    assert_eq!(written.len(), 1);
+    assert!(written[0].0.ends_with(".vibe/agents/lean.toml"));
+    assert!(adapter.warnings(dir.path(), &lean).is_empty());
+    adapter.write(dir.path(), &lean).unwrap();
+    let read = adapter.read(dir.path()).unwrap();
+    assert_eq!(read.agents.len(), 1);
+    assert_eq!(read.agents[0].name, "lean");
+    assert_eq!(read.agents[0].content, "Do it.");
+    fs::remove_file(&written[0].0).unwrap();
 
     // A built-in override written by hand is not read as a portable agent.
     fs::create_dir_all(dir.path().join(".vibe/agents")).unwrap();

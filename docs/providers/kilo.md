@@ -2,7 +2,7 @@
 
 > Open-source coding agent, a fork of OpenCode: the `kilo` CLI and the VS Code extension built on it read the same project files. Source: `--from kilo`
 
-**Last verified online:** 2026-12-02, against Kilo Code 7.8.40 (https://github.com/Kilo-Org/kilocode/releases)
+**Last verified online:** 2026-12-07, against Kilo Code 7.8.40 (https://github.com/Kilo-Org/kilocode/releases)
 
 ## Official docs
 
@@ -66,6 +66,8 @@ None: every rule file and the instruction file are always loaded.
 
 ## Live check
 
+2026-12-07: Kilo Code 7.8.40 `config check` returned no warnings, `debug skill` listed the generated project skills and `agent list` found the fixture subagent.
+
 Without a model call, in a project and with an isolated `HOME`/`XDG_*`:
 
 ```bash
@@ -79,3 +81,5 @@ kilo agent list      # agents, `reviewer (subagent)` for a synced one
 
 - Re-checked 2026-11-09 with Kilo 7.8.27 (`kilo config check`: no warning, `kilo debug skill`, `kilo agent list`): every skill and the synced subagent
 - Verified 2026-11-04 with Kilo 7.8.18 (`kilo config check`, `kilo debug config`, `kilo debug skill`, `kilo agent list`): the merged `mcp`, every skill, the synced subagent, and a `{env:VAR}` witness in `.kilo/kilo.jsonc` refused ("variable references are not allowed in project MCP headers")
+
+- Kilo 7.8.40 accepts the legacy `env` alias on a local server, but `environment` takes precedence when both are present (`packages/core/src/v1/config/mcp.ts`, https://github.com/Kilo-Org/kilocode/blob/v7.8.40/packages/core/src/v1/config/mcp.ts). conforme reads that precedence and removes obsolete aliases when merging.

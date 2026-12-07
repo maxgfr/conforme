@@ -74,6 +74,7 @@ pub fn merge_codex_mcp_toml(existing: &str, servers: &[NormalizedMcpServer]) -> 
                     "http_headers",
                     "env_http_headers",
                     "http_headers_helper",
+                    "http_headers_helper_env_vars",
                     "bearer_token_env_var",
                     "bearer_token",
                     "auth",
@@ -1493,7 +1494,12 @@ impl ServerShape {
     pub fn owned_keys(&self) -> Vec<&'static str> {
         // `args` is owned in OpenCode's layout too: one left beside the
         // `[cmd, ...args]` array would contradict it.
+        // Array-command layouts accept the legacy `env` alias alongside
+        // `environment`; neither may survive as stale config on a sync.
         let mut keys = vec!["type", "command", "args", self.env_key()];
+        if self.env_key() == "environment" {
+            keys.push("env");
+        }
         keys.extend(["url", "httpUrl", "serverUrl", "headers"]);
         keys.extend(self.http_extra.map(|(key, _)| key));
         keys.extend(
@@ -1513,7 +1519,12 @@ impl ServerShape {
     /// express (see `json_settings::is_expressible_server`) or that is
     /// disabled is skipped; the merge keeps it in place.
     pub fn read(&self, servers: &serde_json::Value) -> Vec<NormalizedMcpServer> {
-        let servers = parse_servers(servers, |entry| self.is_off(entry), self.remote_needs_type);
+        let servers = parse_servers(
+            servers,
+            |entry| self.is_off(entry),
+            self.remote_needs_type,
+            self.env_key(),
+        );
         canonicalize_env_refs(servers, self.env_refs)
     }
 
@@ -1547,6 +1558,7 @@ fn parse_servers(
     servers: &serde_json::Value,
     is_off: impl Fn(&serde_json::Value) -> bool,
     remote_needs_type: bool,
+    env_key: &str,
 ) -> Vec<NormalizedMcpServer> {
     let Some(servers) = servers.as_object() else {
         return Vec::new();
@@ -1627,9 +1639,13 @@ fn parse_servers(
         };
 
         let mut env = json_string_map(obj.get("command").and_then(|c| c.get("env")));
-        env.extend(json_string_map(
-            obj.get("env").or_else(|| obj.get("environment")),
-        ));
+        env.extend(json_string_map(obj.get(env_key).or_else(|| {
+            obj.get(if env_key == "env" {
+                "environment"
+            } else {
+                "env"
+            })
+        })));
 
         result.push(NormalizedMcpServer {
             name: name.clone(),
@@ -1767,7 +1783,14 @@ pub fn parse_opencode_agent_object(
 /// accepted for hand-written files).
 pub fn parse_mcp_json(content: &str) -> Result<Vec<NormalizedMcpServer>> {
     Ok(servers_object(content)?
-        .map(|servers| parse_servers(&servers, crate::json_settings::is_disabled_server, false))
+        .map(|servers| {
+            parse_servers(
+                &servers,
+                crate::json_settings::is_disabled_server,
+                false,
+                "env",
+            )
+        })
         .unwrap_or_default())
 }
 
@@ -1780,6 +1803,7 @@ pub fn parse_mcp_json_or_bare(content: &str) -> Result<Vec<NormalizedMcpServer>>
             &serde_json::Value::Object(servers),
             crate::json_settings::is_disabled_server,
             false,
+            "env",
         )),
         None => parse_mcp_json(content),
     }
@@ -1800,6 +1824,32 @@ fn servers_object(content: &str) -> Result<Option<serde_json::Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_kilo_env_alias_precedence_and_cleanup() {
+        let old = serde_json::json!({
+            "local": {"type": "local", "command": ["node"], "env": {"A": "old"}, "environment": {"A": "new"}},
+            "alias": {"type": "local", "command": ["node"], "env": {"A": "alias"}}
+        });
+        let servers = KILO_SHAPE.read(&old);
+        assert_eq!(
+            servers.iter().find(|s| s.name == "local").unwrap().env["A"],
+            "new"
+        );
+        assert_eq!(
+            servers.iter().find(|s| s.name == "alias").unwrap().env["A"],
+            "alias"
+        );
+        let mut server = servers.into_iter().find(|s| s.name == "local").unwrap();
+        server.env.clear();
+        let merged = crate::json_settings::merge_server_entries(
+            Some(&old),
+            KILO_SHAPE.build(&[server]),
+            &KILO_SHAPE.owned_keys(),
+        );
+        assert!(merged["local"].get("env").is_none());
+        assert!(merged["local"].get("environment").is_none());
+    }
 
     #[test]
     fn test_merge_codex_mcp_toml_preserves_existing_config() {
@@ -1948,6 +1998,7 @@ bearer_token_env_var = "TOKEN"
 bearer_token = "legacy"
 env_http_headers = { Authorization = "TOKEN" }
 http_headers_helper = "./headers.sh"
+http_headers_helper_env_vars = ["TOKEN"]
 oauth = { client_id = "conforme" }
 oauth_resource = "https://example.com"
 "#;
@@ -1967,6 +2018,7 @@ oauth_resource = "https://example.com"
             "bearer_token",
             "env_http_headers",
             "http_headers_helper",
+            "http_headers_helper_env_vars",
             "oauth",
         ] {
             assert!(!stdio_result.contains(key), "{key} kept:\n{stdio_result}");

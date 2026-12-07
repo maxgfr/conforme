@@ -2,9 +2,9 @@
 
 > AI code editor with .mdc rule files. Source: `--from grok`
 
-> **Renamed:** Cursor became Grok Build on 2026-11-30 ("under one name: Grok Build"; "The core app experience is unchanged"; "Command-line and API automations that call `agent` will keep working as written": https://forum.cursor.com/t/cursor-is-now-grok-build/179623). Its desktop app (the Agents Window) still reads `.cursor/rules/*.mdc` ("Project rules live in `.cursor/rules` as `.mdc` files"), `.cursor/mcp.json` and `.cursor/agents/`, and its docs moved from `cursor.com/docs` to `docs.grok.com/build/agents-window`. conforme 6.0.0 renamed its tool id `cursor` to `grok` (`cursor` is now refused with a message naming `grok`), and keeps writing `.cursor/`, which the Agents Window reads.
+> **Renamed:** Cursor became Grok Build on 2026-11-30 ("under one name: Grok Build"; "The core app experience is unchanged"; "Command-line and API automations that call `agent` will keep working as written": https://forum.cursor.com/t/cursor-is-now-grok-build/179623). Its desktop app (the Agents Window) still reads `.cursor/rules/*.mdc` ("Project rules live in `.cursor/rules` as `.mdc` files"), `.cursor/mcp.json` and `.cursor/agents/`, and its docs moved from `cursor.com/docs` to `docs.grok.com/build/agents-window`. conforme 6.0.0 renamed its tool id `cursor` to `grok` (`cursor` is now refused with a message naming `grok`), and keeps writing `.cursor/`, which the Agents Window and unified CLI read. The unified CLI also gets its own `.grok/agents/` copies.
 
-**Last verified online:** 2026-12-02, against Grok Build 3.32.25 and Cursor CLI 2026.12.02 (https://cursor.com/docs/release-notes, https://docs.grok.com/build/overview#update)
+**Last verified online:** 2026-12-07, against Grok Build Desktop 3.33.23, unified CLI 2.0.13 and legacy Cursor CLI 2026.12.04 (https://forum.cursor.com/t/grok-build-3-32-25-spawns-one-cursor-agent-worker-per-workspace-90-on-launch-eats-16-gb-ram-in-10s-workers-orphaned-on-force-quit/179873, https://x.ai/cli/unified/latest, https://cursor.com/install)
 
 ## Official docs
 
@@ -17,9 +17,10 @@
 - Blog (agent best practices): https://cursor.com/blog/agent-best-practices
 - Forum (still under the Cursor name): https://forum.cursor.com
 - Rules help (`.cursorrules` legacy, `CLAUDE.md` always applied, rules identified by path): https://docs.grok.com/build/agents-window/help/customization/rules
-- Grok Build TUI (a different surface, not written by conforme): project rules https://docs.grok.com/build/features/project-rules, MCP https://docs.grok.com/build/features/mcp-servers, skills and plugins https://docs.grok.com/build/features/skills-plugins-marketplaces
+- Grok Build Terminal UI (legacy native formats, compatibility notes predate the unified CLI): project rules https://docs.grok.com/build/features/project-rules, MCP https://docs.grok.com/build/features/mcp-servers, skills and plugins https://docs.grok.com/build/features/skills-plugins-marketplaces, subagents https://docs.grok.com/build/features/subagents, hooks https://docs.grok.com/build/features/hooks
+- Unified CLI: https://docs.grok.com/build/whats-new, reference (including `grok inspect`): https://docs.grok.com/build/cli/reference, releases https://grok.com/product/build/changelog, latest stable https://x.ai/cli/unified/latest
 - Security and workspace trust: https://docs.grok.com/build/agents-window/agent/security
-- CLI changelog, now under Grok Build's update notes (`user-invocable: false` in v2026.07.06; skill and subagent scans skip hidden dot-directories since v2026.08.11): https://docs.grok.com/build/overview#update
+- Legacy Cursor CLI release notes (`user-invocable: false` in v2026.07.06; skill and subagent scans skip hidden dot-directories since v2026.08.11): https://cursor.com/docs/release-notes, unified Grok Build update notes: https://docs.grok.com/build/overview#update
 - Customizing Grok Build (index of rules, skills, subagents, hooks, plugins): https://docs.grok.com/build/agents-window/customize-cursor
 - Plugins: https://docs.grok.com/build/agents-window/plugins
 - Plugins reference: https://docs.grok.com/build/agents-window/reference/plugins
@@ -32,7 +33,7 @@
 |---------|------|--------|
 | Rules | `.cursor/rules/*.mdc` | YAML frontmatter: `alwaysApply`, `globs`, `description` |
 | Skills | `.cursor/skills/<name>/SKILL.md` | YAML frontmatter: `name`, `description` |
-| Agents | `.cursor/agents/<name>.md` | YAML frontmatter: `name`, `description`, `model` (`tools` not recognized; tool access inherited) |
+| Agents | `.cursor/agents/<name>.md` (Agents Window) and `.grok/agents/<name>.md` (Terminal UI, except its built-ins) | YAML frontmatter: `name`, `description`, `model` (`tools` not recognized by Agents Window; tool access inherited) |
 | MCP | `.cursor/mcp.json` (merged) | JSON: `{ "mcpServers": { "<name>": { "type": "stdio", "command", "args" } } }`; remote: `url` + `headers`, no `type` (a legacy SSE server has `type: "sse"`) |
 
 ## Activation modes
@@ -48,10 +49,12 @@
 
 - File: `src/adapters/grok.rs`
 - ID: `grok` (`cursor` until conforme 6.0.0)
+- Detection: `.cursor/`, root `.cursorrules` or `.grok/agents/`
 - Capabilities: activation_modes, skills, agents, MCP
 - General instructions -> `general.mdc` with `alwaysApply: true`
 - File extension is `.mdc` (not `.md`)
-- `read()` round-trips rules, skills (`.cursor/skills/`), subagents (`.cursor/agents/`), and MCP (`.cursor/mcp.json`)
+- `read()` round-trips rules, skills (`.cursor/skills/`), subagents (`.cursor/agents/` plus unique names from `.grok/agents/`, desktop copy winning on a name clash), and MCP (`.cursor/mcp.json`)
+- Unified Terminal UI gets the same custom agent Markdown in `.grok/agents/`: it does not discover project `.cursor/agents/` in the live 2.0.13 check, but accepts the same `name`, `description` and body under its native directory. The terminal has built-ins named `general-purpose`, `explore` and `plan` (https://docs.grok.com/build/features/subagents); conforme warns and skips writing these names in `.grok/agents/`. Existing terminal files named after those built-ins (including an explicit frontmatter `name`) are neither overwritten nor considered orphans. The Agents Window copy is still generated.
 - A rule's frontmatter that is not strict YAML (Grok Build's own `globs: **/*.ts`, `description: Use when: …`) is read entry by entry
 - Only the top-level `general.mdc` holds the instructions; a `general.mdc` in a sub-directory is an ordinary rule
 - `${VAR:-default}` loses its default in `${env:VAR}`: `sync` warns
@@ -74,7 +77,7 @@
 - `model` value is `inherit` or a Grok Build model ID, optionally with `[key=value]` parameters (`fast` is no longer a model value). conforme leaves out another host's alias (`sonnet`, `opus`, `haiku`, `fable`, `pro`, `flash`, `flash-lite`) and any `provider/model` id, and copies other values as they are. Grok Build documents a fallback to "a compatible model" when a model is blocked or unavailable, but not what happens with an id it does not know (unverified)
 - Skills use the standard SKILL.md format; `name` and `description` are required, and `paths`, `disable-model-invocation`, `icon`, `color` and `metadata` are optional (https://docs.grok.com/build/agents-window/skills). conforme emits `name` + `description`, and for a manual skill `disable-model-invocation: true`. It does not write `paths` (skill scoping) nor `user-invocable` (CLI v2026.07.06, https://docs.grok.com/build/overview#update)
 - Grok Build discovers skills from `.cursor/skills/` and `.agents/skills/` and, for compatibility, `.claude/skills/` and `.codex/skills/`; subagents from `.cursor/agents/`, `.claude/agents/` ("Claude compatibility") and `.grok/agents/` ("Same as `.cursor/agents/` (Grok compatibility)") (the `.grok/` folders only with a third-party import setting on). conforme writes the Grok Build-native `.cursor/` locations, so a skill synced to several of those directories (Claude Code, Codex) may be loaded twice by Grok Build
-- With Grok Build as the source conforme reads only `.cursor/skills/`, and `gitignore install` with `source = "cursor"` ignores the `.agents/skills/` Codex output although Grok Build loads it (known gaps, design pending)
+- With Grok Build as the source conforme reads only `.cursor/skills/`, and `gitignore install` with `source = "grok"` ignores the `.agents/skills/` Codex output although Grok Build loads it (known gaps, design pending)
 - A root `.cursorrules` makes conforme detect Grok Build and, with Grok Build as the source, is read into the instructions after `general.mdc`: Grok Build calls it "legacy and will be deprecated" (https://docs.grok.com/build/agents-window/help/customization/rules) but still loads it as an always-applied rule (Cursor CLI 2026.10.01, `loadCursorRulesRule` in its shipped `index.js`: `frontmatter:{alwaysApply:!0}`). It is a `source_files()` entry, so no target writes it and `remove`/`migrate` never delete it
 - Grok Build also applies a root `CLAUDE.md` to every conversation, "regardless of any `alwaysApply`": with the Claude Code target synced too, the instructions reach Grok Build twice (in `CLAUDE.md` and in `general.mdc`). Grok Build identifies rules by their full path, so same-named rules in different folders all apply; conforme writes them back flat, one file per name
 - Grok Build walks the skills root recursively; conforme reads nested skill folders too (written back flat)
@@ -84,7 +87,8 @@
 - `.cursor/mcp.json` is merged, not owned: per-server keys conforme never writes (`auth`, `envFile`) survive, and `remove`/`migrate` keep the file
 - Grok Build's interpolation is `${env:NAME}` (plus `${workspaceFolder}`, `${userHome}`, …). conforme writes `${env:VAR}` for a normalized `${VAR}` (a `:-default` is dropped) and reads `${env:VAR}` back as `${VAR}`; Grok Build's predefined variables are left as they are
 - Cursor CLI 2026.10.22 also loads `.grok/skills` (bundle `computeAgentsDirs`), which no doc mentions, and loads agents from `.cursor/agents`, `.claude/agents` and `.grok/agents`, the three directories https://docs.grok.com/build/agents-window/subagents lists. conforme writes `.cursor/agents/`, which both load
-- The Grok Build TUI (terminal) is a different surface: it reads plain `*.md` rules from `.grok/rules/` and "does not load `.mdc` files at all" (https://docs.grok.com/build/features/project-rules), and MCP servers from `.grok/config.toml` `[mcp_servers.<name>]` tables, plus ".cursor/mcp.json, and project .mcp.json files" at lower priority (https://docs.grok.com/build/features/mcp-servers). conforme does not write `.grok/`: the TUI sees the `.cursor/mcp.json` and `.mcp.json` servers but none of the `.mdc` rules
+- Legacy Grok Build TUI 1.x reads plain `*.md` rules in `.grok/rules/` rather than `.mdc` (https://docs.grok.com/build/features/project-rules, last updated 2026-11-23); this limitation no longer holds for the unified 2.x CLI. The same old Terminal UI docs list native `.grok/skills/`, `.grok/config.toml` MCP tables plus lower-priority `.cursor/mcp.json` and `.mcp.json` (https://docs.grok.com/build/features/mcp-servers, https://docs.grok.com/build/features/skills-plugins-marketplaces). Apart from the native agents directory, conforme neither reads nor writes those `.grok/` paths.
+- Live check with a freshly downloaded, checksum-verified Grok Build 2.0.13 binary on 2026-12-07 (stable feed https://x.ai/cli/unified/latest, newer than release notes 2.0.9): `grok --trust inspect --json` in an isolated trusted fixture showed the generated `.cursor/rules/general.mdc` and glob rule, both skills and both HTTP/stdio MCP servers, each with Cursor compatibility enabled. `grok mcp list --json` reported the two servers and converted `${env:VAR}` references to `${VAR}`. Rule activation and actual environment expansion were not exercised by these listing commands. No custom agent was discovered from `.cursor/agents/`, even though Cursor agent compatibility was reported enabled; the same Markdown in `.grok/agents/` and `.claude/agents/` loaded, with the terminal-native copy winning on a name clash. This is why conforme writes the extra `.grok/agents/` copy. No model or authenticated session required.
 - Release notes v2026.11.19: rules with a YAML comment in their front matter "now apply as written instead of reading the comment as part of the value" (https://cursor.com/docs/release-notes)
 - The legacy Grok Build CLI pages (`/docs/cli/using`, `/docs/cli/reference/parameters`) no longer exist: their URLs redirect to unrelated Grok Build pages, so the CLI facts above come from its shipped bundle
 - Help pages: https://docs.grok.com/build/agents-window/help/customization/skills, https://docs.grok.com/build/agents-window/help/customization/mcp, release notes: https://cursor.com/docs/release-notes

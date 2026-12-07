@@ -116,7 +116,9 @@ impl AiToolAdapter for OpenCodeAdapter {
     }
 
     fn detect(&self, project_root: &Path) -> bool {
-        project_root.join("opencode.json").exists() || project_root.join(".opencode").is_dir()
+        project_root.join("opencode.json").is_file()
+            || project_root.join("opencode.jsonc").is_file()
+            || project_root.join(".opencode").is_dir()
     }
 
     fn capabilities(&self) -> crate::adapters::AdapterCapabilities {
@@ -222,10 +224,13 @@ impl AiToolAdapter for OpenCodeAdapter {
                 continue;
             };
             if let Some(servers) = root.get("mcp").and_then(|mcp| mcp.get("servers")) {
-                for server in crate::mcp::OPENCODE_SHAPE.read(servers) {
-                    mcp_servers.retain(|s| s.name != server.name);
-                    mcp_servers.push(server);
+                // The higher-precedence file replaces the whole named entry,
+                // even if it is disabled. Filter only after removing names
+                // overridden by this file (https://opencode.ai/docs/mcp-servers/).
+                if let Some(entries) = servers.as_object() {
+                    mcp_servers.retain(|s| !entries.contains_key(&s.name));
                 }
+                mcp_servers.extend(crate::mcp::OPENCODE_SHAPE.read(servers));
             }
             if let Some(entries) = root.get("agents") {
                 for agent in crate::mcp::parse_opencode_agent_object(entries) {
@@ -343,6 +348,33 @@ mod tests {
 
     /// OpenCode finds a `SKILL.md` up to six directories below the skills
     /// root and no deeper: conforme reads the same skills.
+    #[test]
+    fn test_detect_root_jsonc() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("opencode.jsonc"), "{}\n").unwrap();
+        assert!(OpenCodeAdapter.detect(dir.path()));
+    }
+
+    #[test]
+    fn test_mcp_precedence_excludes_overridden_disabled_servers() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".opencode")).unwrap();
+        std::fs::write(
+            dir.path().join("opencode.json"),
+            r#"{"mcp":{"servers":{"hidden":{"type":"local","command":["first"]},"changed":{"type":"local","command":["old"]},"kept":{"type":"local","command":["keep"]}}}}"#,
+        ).unwrap();
+        std::fs::write(
+            dir.path().join(".opencode/opencode.jsonc"),
+            r#"{"mcp":{"servers":{"hidden":{"type":"local","command":["first"],"disabled":true},"changed":{"type":"remote","url":"https://example.com/mcp"}}}}"#,
+        ).unwrap();
+        let config = OpenCodeAdapter.read(dir.path()).unwrap();
+        assert_eq!(config.mcp_servers.len(), 2);
+        assert!(config.mcp_servers.iter().any(|s| s.name == "kept"));
+        assert!(config.mcp_servers.iter().any(|s| s.name == "changed"
+            && matches!(s.transport, crate::config::McpTransport::Http { .. })));
+        assert!(!config.mcp_servers.iter().any(|s| s.name == "hidden"));
+    }
+
     #[test]
     fn test_read_skills_stops_six_directories_down() {
         let dir = tempfile::tempdir().unwrap();

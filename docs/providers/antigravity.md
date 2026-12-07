@@ -2,7 +2,7 @@
 
 > Google's Antigravity command-line agent (`agy`). Source: `--from antigravity`
 
-**Last verified online:** 2026-12-02, against Antigravity CLI 1.5.22 (https://github.com/google-antigravity/antigravity-cli/releases, local `agy` 1.5.3)
+**Last verified online:** 2026-12-07, against Antigravity CLI 1.5.25 (https://github.com/google-antigravity/antigravity-cli/releases, local `agy` 1.5.25)
 
 ## Official docs
 
@@ -16,6 +16,8 @@
 - Releases and changelog: https://github.com/google-antigravity/antigravity-cli/releases
 
 The CLI is closed source, so these pages and the release changelog are the upstream references. Changelog entries are cited by version.
+
+Since 1.5.23 the plugin validator also recognizes Agent Plugins 1.1.0, and 1.5.25 checks names of bundled MCP tools more strictly (https://github.com/google-antigravity/antigravity-cli/releases). conforme continues to emit the native Antigravity bundle format.
 
 ## Config files
 
@@ -69,6 +71,8 @@ Detection signals (changelog 1.1.16): `.agents/mcp_config.json`, `.agents/rules/
 
 ## Live check
 
+2026-12-07: Antigravity CLI 1.5.25 `plugin validate --strict` accepted a generated scratch bundle holding one skill, one agent, hooks and an MCP server. `agy agents` and `agy mcp list` remain insufficient proof for project configuration; no model call.
+
 Run 2026-10-09 with `agy --version` → `1.3.2`, in a temporary project synced from a Claude source (a skill, a subagent, a stdio server with `TOKEN=${TOKEN}`, a remote server with `Authorization: Bearer ${TOKEN}`) by `conforme sync` with `only = ["antigravity"]`. `agy` was already logged in on this machine and none of these commands needed it; nothing was logged in or out. The commands ran with a temporary `HOME` as well as the real one: `agy` honours `HOME` (it creates its `~/.gemini/` state under it), and both gave the same output.
 
 | Command | Result |
@@ -96,5 +100,5 @@ Verified 2026-12-02 against Antigravity CLI 1.5.22 (changelog and local `agy plu
 - Components (https://antigravity.google/docs/build-plugins/): `skills/<name>/SKILL.md`, `agents/<name>.md`, `rules/<name>.md` with the `trigger` frontmatter of `.agents/rules/`, `rules/AGENTS.md` (the plugin's always-on instructions, no frontmatter; the page says "`rules/AGENTS.md` (or `rules/GEMINI.md`)", so a bundle with only `rules/GEMINI.md` is read from that file, while conforme writes `rules/AGENTS.md`), and `mcp_config.json` (`mcpServers`, the shape of `.agents/mcp_config.json`). Other text files are carried as they are. A bundle's `hooks.json` (named groups; `PreToolUse` / `PostToolUse` with a matcher and nested handlers, `SessionStart` / `Stop` flat) is read and written as the plugin's hooks, under a `conforme` group, matchers in Antigravity's tool names as `agy plugin validate` gives them (`Bash` → `run_command`; 1.5.22 `--strict` still says "Grep is Claude Code's name for a tool, so it never matches; match \"grep_search\" instead"); other events are left out (warned). Read, Write, Edit and MultiEdit are written only as the current `read_file`, `write_file` and `edit_file`, since matchers "do not rewrite retired legacy names (`view_file`, `write_to_file`, `replace_file_content`)" (https://antigravity.google/docs/hooks/); those retired names, and `multi_replace_file_content`, which earlier conforme versions wrote beside the current ones, are still read back as Claude Code's.
 - A bundle's MCP servers name the plugin's folder as Antigravity expands it: "`${PLUGIN_ROOT}` ... Expanded in `args`, `cwd`, and custom `env` values in MCP server definitions" (https://antigravity.google/docs/build-plugins/), so `${CLAUDE_PLUGIN_ROOT}` / `${CLAUDE_PLUGIN_DATA}` are written `${PLUGIN_ROOT}` / `${PLUGIN_DATA}`, and a `command` in the plugin root `./<path>` (read back as `${PLUGIN_ROOT}/<path>`). Checked 2026-12-02 with `agy plugin validate --strict` 1.5.22: it fails on `${CLAUDE_PLUGIN_ROOT}/scripts/server.js` in `args` and warns "${PLUGIN_ROOT} and ${PLUGIN_DATA} aren't expanded in \"command\", only in \"args\", \"env\" and \"cwd\""; the written bundle passes. Which folder a relative `command` runs from is not documented for MCP servers (hooks run in the plugin root)
 - `.agents/plugins/` is also where Codex keeps its repository marketplace (`marketplace.json`): only bundle folders there are conforme's, and `gitignore install` ignores `.agents/plugins/*/`.
-- Project hooks (`hooks = true`): conforme writes the `conforme` group of `.agents/hooks.json` (https://antigravity.google/docs/hooks/), the user's other groups untouched; `PreToolUse`, `PostToolUse`, `SessionStart` and `Stop`, matchers in Antigravity's tool names; a hook blocks only by printing a `decision`, which `sync` warns about
+- Project hooks (`hooks = true`): conforme writes the `conforme` group of `.agents/hooks.json` (https://antigravity.google/docs/hooks/), the user's other groups untouched; `PreToolUse`, `PostToolUse`, `SessionStart` and `Stop`, matchers in Antigravity's tool names; a hook must return an explicit deny decision to enforce a gate, which `sync` warns about. Since 1.5.25, project and user pre-tool hooks no longer block on execution failure; do not rely on a failing command as a policy gate (https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.25)
 - The Gemini CLI target is unchanged; see [gemini.md](gemini.md).

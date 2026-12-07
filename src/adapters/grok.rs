@@ -4,21 +4,55 @@ use std::path::{Path, PathBuf};
 
 use crate::adapters::{AiToolAdapter, ManagedDir};
 use crate::config::{
-    join_flat_globs, rule_file_name, ActivationMode, NormalizedConfig, NormalizedRule,
+    join_flat_globs, rule_file_name, sanitize_name, ActivationMode, NormalizedConfig,
+    NormalizedRule,
 };
 use crate::frontmatter;
 
 pub struct GrokAdapter;
 
+/// A terminal-native project subagent with one of these names would replace
+/// a built-in role (https://docs.grok.com/build/features/subagents).
+fn is_terminal_builtin(name: &str) -> bool {
+    matches!(
+        sanitize_name(name).as_str(),
+        "general-purpose" | "explore" | "plan"
+    )
+}
+
+/// A user's existing terminal built-in override is not ours to overwrite or
+/// remove. Protect both the filename and an explicitly named role.
+fn is_terminal_builtin_override(path: &Path) -> bool {
+    path.file_stem()
+        .is_some_and(|stem| is_terminal_builtin(&stem.to_string_lossy()))
+        || frontmatter::read(path).ok().is_some_and(|(fields, _)| {
+            fields
+                .get("name")
+                .and_then(|v| v.as_str())
+                .is_some_and(is_terminal_builtin)
+        })
+}
+
 impl AiToolAdapter for GrokAdapter {
-    /// What its variable syntax cannot carry (see [`crate::mcp::env_ref_losses`]).
-    fn tool_warnings(&self, _project_root: &Path, config: &NormalizedConfig) -> Vec<String> {
-        crate::mcp::env_ref_losses(
+    fn tool_warnings(&self, project_root: &Path, config: &NormalizedConfig) -> Vec<String> {
+        let mut warnings = crate::mcp::env_ref_losses(
             &config.mcp_servers,
             crate::mcp::EnvRefStyle::EnvColon,
             true,
             "Grok Build",
-        )
+        );
+        for agent in &config.agents {
+            let path = project_root
+                .join(".grok/agents")
+                .join(format!("{}.md", sanitize_name(&agent.name)));
+            if is_terminal_builtin_override(&path) {
+                warnings.push(format!(
+                    "agent {} is not written to .grok/agents/: it would replace a Grok Build Terminal UI built-in agent or its existing override",
+                    agent.name
+                ));
+            }
+        }
+        warnings
     }
 
     fn name(&self) -> &str {
@@ -30,7 +64,9 @@ impl AiToolAdapter for GrokAdapter {
     }
 
     fn detect(&self, project_root: &Path) -> bool {
-        project_root.join(".cursor").is_dir() || project_root.join(".cursorrules").exists()
+        project_root.join(".cursor").is_dir()
+            || project_root.join(".cursorrules").exists()
+            || project_root.join(".grok/agents").is_dir()
     }
 
     /// Grok Build loads Claude Code's hooks itself ("Include Third-Party Plugins, Skills,
@@ -61,6 +97,11 @@ impl AiToolAdapter for GrokAdapter {
         vec![
             ManagedDir::files(project_root.join(".cursor").join("rules"), ".mdc").recursive(),
             ManagedDir::files(project_root.join(".cursor").join("agents"), ".md"),
+            ManagedDir::files_except(
+                project_root.join(".grok/agents"),
+                ".md",
+                is_terminal_builtin_override,
+            ),
             ManagedDir::subdirs(project_root.join(".cursor").join("skills")).recursive(),
         ]
     }
@@ -107,12 +148,20 @@ impl AiToolAdapter for GrokAdapter {
             }
         }
 
-        // Read agents from .cursor/agents/*.md (Grok Build subagents use .md, not
-        // .mdc), top level only.
-        let agents = crate::skills::read_agents_from_dir(
+        // Both surfaces use Markdown subagents but discover different roots.
+        // Read the Agents Window copy first; the terminal-native root adds
+        // roles not already defined there.
+        let mut agents = crate::skills::read_agents_from_dir(
             &project_root.join(".cursor").join("agents"),
             false,
         )?;
+        let desktop_names: std::collections::BTreeSet<_> =
+            agents.iter().map(|agent| agent.name.clone()).collect();
+        agents.extend(
+            crate::skills::read_agents_from_dir(&project_root.join(".grok/agents"), false)?
+                .into_iter()
+                .filter(|agent| !desktop_names.contains(&agent.name)),
+        );
 
         // Read MCP servers from .cursor/mcp.json
         let mut mcp_servers = Vec::new();
@@ -173,12 +222,18 @@ impl AiToolAdapter for GrokAdapter {
             )?);
         }
 
-        // Generate agents as .cursor/agents/<name>.md (Grok Build subagents use .md, not .mdc)
-        if !config.agents.is_empty() {
-            files.extend(crate::skills::generate_cursor_agents(
-                project_root,
-                &config.agents,
-            )?);
+        // Unified Grok Build CLI 2.0.13 discovers terminal-native agents in
+        // .grok/agents, not .cursor/agents (which the Agents Window loads).
+        // The same minimal Markdown frontmatter is accepted in both roots.
+        for (path, content) in crate::skills::generate_cursor_agents(project_root, &config.agents)?
+        {
+            if let Some(filename) = path.file_name() {
+                let terminal_path = project_root.join(".grok/agents").join(filename);
+                if !is_terminal_builtin_override(&terminal_path) {
+                    files.push((terminal_path, content.clone()));
+                }
+            }
+            files.push((path, content));
         }
 
         // Merge MCP servers into .cursor/mcp.json. Per-server keys conforme
@@ -506,6 +561,140 @@ mod tests {
         // Grok Build subagents do not use a `tools` frontmatter field
         assert!(!agent_file.1.contains("tools:"));
         assert!(agent_file.1.contains("Review code."));
+    }
+
+    #[test]
+    fn test_agent_dual_surface_roundtrip() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path();
+        let config = NormalizedConfig {
+            agents: vec![NormalizedAgent {
+                name: "reviewer".into(),
+                description: "Review changes".into(),
+                content: "Review without modifying files.".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let files = GrokAdapter.generate(path, &config).unwrap();
+        assert_eq!(files.len(), 2);
+        let desktop = path.join(".cursor/agents/reviewer.md");
+        let terminal = path.join(".grok/agents/reviewer.md");
+        let contents = |file: &Path| &files.iter().find(|(p, _)| p == file).unwrap().1;
+        assert_eq!(contents(&desktop), contents(&terminal));
+        assert!(contents(&terminal).contains("name: reviewer"));
+        assert!(contents(&terminal).contains("Review without modifying files."));
+        for (file, content) in &files {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, content).unwrap();
+        }
+        let agents = GrokAdapter.read(path).unwrap().agents;
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].name, config.agents[0].name);
+        assert_eq!(agents[0].description, config.agents[0].description);
+        assert_eq!(agents[0].content, config.agents[0].content);
+    }
+
+    #[test]
+    fn test_read_native_terminal_agents_and_desktop_precedence() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path();
+        let terminal = path.join(".grok/agents");
+        std::fs::create_dir_all(&terminal).unwrap();
+        std::fs::write(
+            terminal.join("native.md"),
+            "---\nname: native\ndescription: Native role\n---\nNative instructions.\n",
+        )
+        .unwrap();
+        assert!(GrokAdapter.detect(path));
+        assert_eq!(GrokAdapter.read(path).unwrap().agents[0].name, "native");
+
+        let desktop = path.join(".cursor/agents");
+        std::fs::create_dir_all(&desktop).unwrap();
+        std::fs::write(
+            terminal.join("shared.md"),
+            "---\nname: shared\ndescription: Terminal role\n---\nTerminal instructions.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            desktop.join("shared.md"),
+            "---\nname: shared\ndescription: Desktop role\n---\nDesktop instructions.\n",
+        )
+        .unwrap();
+        let agents = GrokAdapter.read(path).unwrap().agents;
+        assert_eq!(agents.len(), 2);
+        assert_eq!(
+            agents
+                .iter()
+                .find(|agent| agent.name == "shared")
+                .unwrap()
+                .content,
+            "Desktop instructions."
+        );
+        assert_eq!(
+            agents
+                .iter()
+                .find(|agent| agent.name == "native")
+                .unwrap()
+                .content,
+            "Native instructions."
+        );
+    }
+
+    #[test]
+    fn test_terminal_builtins_are_not_overridden_or_cleaned() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path();
+        let terminal = path.join(".grok/agents");
+        std::fs::create_dir_all(&terminal).unwrap();
+        let builtin_overrides = [
+            (terminal.join("explore.md"), "Existing explore override.\n"),
+            (
+                terminal.join("custom.md"),
+                "---\nname: plan\n---\nExisting plan override.\n",
+            ),
+        ];
+        for (file, content) in &builtin_overrides {
+            std::fs::write(file, content).unwrap();
+        }
+        let stale = terminal.join("stale.md");
+        std::fs::write(&stale, "Stale instructions.").unwrap();
+
+        let config = NormalizedConfig {
+            agents: ["General Purpose", "Explore", "Plan", "custom", "ordinary"]
+                .into_iter()
+                .map(|name| NormalizedAgent {
+                    name: name.into(),
+                    description: "Role".into(),
+                    content: "Instructions.".into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let files = GrokAdapter.generate(path, &config).unwrap();
+        let warnings = GrokAdapter.warnings(path, &config);
+        for name in ["General Purpose", "Explore", "Plan", "custom"] {
+            let filename = format!("{}.md", sanitize_name(name));
+            assert!(files
+                .iter()
+                .any(|(p, _)| p == &path.join(".cursor/agents").join(&filename)));
+            assert!(!files.iter().any(|(p, _)| p == &terminal.join(&filename)));
+            assert!(warnings
+                .iter()
+                .any(|w| w.contains(name) && w.contains(".grok/agents/")));
+        }
+        assert!(files
+            .iter()
+            .any(|(p, _)| p == &terminal.join("ordinary.md")));
+        let dirs = GrokAdapter.managed_directories(path);
+        assert_eq!(
+            crate::adapters::clean_orphans(&dirs, &files).unwrap(),
+            vec![stale]
+        );
+        for (file, content) in builtin_overrides {
+            assert_eq!(std::fs::read_to_string(file).unwrap(), content);
+        }
     }
 
     #[test]

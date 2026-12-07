@@ -48,6 +48,7 @@ fn static_patterns(id: &str) -> Vec<&'static str> {
             ".cursor/rules/*.mdc",
             ".cursor/skills/",
             ".cursor/agents/*.md",
+            ".grok/agents/*.md",
         ],
         "devin" => vec![".devin/rules/*.md", ".devin/skills/"],
         "copilot" => vec![

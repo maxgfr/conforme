@@ -755,7 +755,8 @@ pub fn bundle_warnings(
                 warnings.push(crate::hooks::payload_warning(
                     &format!("plugin {}", plugin.name),
                     "Antigravity",
-                    "a hook blocks only by printing a `decision` (no exit code blocks)",
+                    "a hook must return an explicit deny decision to enforce a gate; execution failures \
+                     do not reliably block tool calls (Antigravity 1.5.25+)",
                 ));
             }
             BundleFormat::Claude | BundleFormat::Codex => {}
