@@ -105,7 +105,9 @@ see `docs/plugins.md`.
 Grok Build is Cursor renamed (2026-11-30); its tool id is `grok` (`cursor` is a
 renamed id, an error since 6.0.0). Its Agents Window still reads `.cursor/`
 (`.cursor/rules/*.mdc`, `.cursor/mcp.json`, `.cursor/skills/`, `.cursor/agents/`),
-so conforme keeps writing there; Grok Build docs live on docs.grok.com.
+so conforme keeps writing there; the unified Grok CLI 2.x also reads the rules,
+skills and MCP there, but loads custom agents from `.grok/agents/` instead,
+so conforme writes both agent layouts (terminal built-ins kept). Grok Build docs live on docs.grok.com.
 
 **Single-file adapters** (merge all content into one file):
 - Codex, OpenCode, Gemini, Zed, DeepSeek Harness, Mistral Vibe, Kilo Code
@@ -126,7 +128,7 @@ so conforme keeps writing there; Grok Build docs live on docs.grok.com.
 | Claude, Kiro | `mcpServers` (`.mcp.json`, `.kiro/settings/mcp.json`) | `type: stdio/http/sse` (Kiro: SSE has no `type`); merged (keeps `oauth`, Kiro `autoApprove`/`disabledTools`, Claude `type: "sdk"` entries) |
 | Grok Build | `mcpServers` (`.cursor/mcp.json`) | `type: stdio` locally, no `type` on remote entries (SSE: `type: "sse"`); `${env:VAR}`; merged |
 | Zoo Code | `mcpServers` (inside `.roo/mcp.json`) | HTTP uses `type: streamable-http` (not `http`), SSE `type: "sse"`, no `env` on remote servers; merged (keeps Zoo's `alwaysAllow`/`disabledTools`) |
-| Copilot | `servers` (inside `.vscode/mcp.json`) + `mcpServers` (inside `.github/mcp.json`) | VS Code reads the first (`env` on stdio, `headers` on HTTP; keeps `inputs`/`sandbox`), Copilot CLI only the second (Claude Code shape); both merged, SSE as `type: "sse"` in both. The cloud agent reads no file: its servers are in the repository settings |
+| Copilot | `servers` (inside `.vscode/mcp.json`) + `mcpServers` (inside `.github/mcp.json`) | VS Code forwards eligible servers from the first (`env` on stdio, `headers` on HTTP; keeps `inputs`/`sandbox`) and natively reads root `.mcp.json`, Copilot CLI reads root `.mcp.json` when present, otherwise the second (Claude Code shape); both generated settings merged, SSE as `type: "sse"` in both. The cloud agent reads no file: its servers are in the repository settings |
 | Devin | `mcpServers` (inside `.devin/mcp_config.json`) | No type field; remote `url` + `transport: http` (SSE: `transport: "sse"`); `${env:VAR}`; merged |
 | OpenCode | `mcp.servers` (inside `.opencode/opencode.jsonc` if it exists, else `.opencode/opencode.json`; never the root one) | OpenCode 2's native shape: `type: local/remote` (SSE is `remote` with a warning, read as HTTP); `disabled` toggle; `command` is a single array; env key is `environment` (local only); `{env:VAR}`, editor variables such as `${workspaceFolder}` kept verbatim; merged (preserves user keys and every other member of `mcp`: `mcp.timeout`, OpenCode 1 `mcp.<name>` entries); OpenCode 1 entries (`mcp.<name>`, `agent`) are neither read nor touched, in any config file |
 | Zed | `context_servers` (inside `.zed/settings.json`) | No type field; SSE becomes streamable HTTP (warned); merged into existing settings (preserves theme/keybindings/etc. and extension servers configured only via `settings`) |
@@ -190,7 +192,8 @@ exists that the source does not read. `--dry-run` reports identical files as
 `AiToolAdapter::source_files(project_root)` lists what `read()` loads outside
 the tool's managed directories, only paths that exist and are used: Claude Code
 `CLAUDE.md` (or `AGENTS.md` + `.claude/AGENTS.md` in the fallback), Codex
-`AGENTS.md`, OpenCode the first of `AGENTS.md` / `CLAUDE.md`, Kilo the first of
+`AGENTS.md`, Copilot root `.mcp.json` when present, Zed its first matching instruction file,
+OpenCode the first of `AGENTS.md` / `CLAUDE.md`, Kilo the first of
 `AGENTS.md` / `CLAUDE.md` / `CONTEXT.md` plus its rule directories, Vibe
 `AGENTS.md` plus `.agents/skills` when `.vibe/skills` has none, DeepSeek the first of `AGENTS.md` /
 `CLAUDE.md` plus `.agents/skills` when `.dsh/skills` has none, Kiro `.agents/skills`
@@ -222,7 +225,7 @@ output link that leads into the source with a file or directory of its own
 (a source file that is itself a link goes, its target staying), and removes a
 link at the project root it left pointing at nothing.
 
-`reads_agents_md(project_root)` is true for Codex, OpenCode, DeepSeek, Vibe, Kilo and Antigravity CLI;
+`reads_agents_md(project_root)` is true for Zed when `AGENTS.md` is its first matching instruction file; for Codex, OpenCode, DeepSeek, Vibe, Kilo and Antigravity CLI;
 for Claude Code when the project has no `CLAUDE.md` nor `.claude/CLAUDE.md` but
 has `AGENTS.md` / `.claude/AGENTS.md` (a personal `CLAUDE.local.md` deliberately
 does not change that); for Gemini CLI when `.gemini/settings.json`
@@ -268,7 +271,7 @@ conforme can read config from any tool, not just AGENTS.md:
 Configure via `.conformerc.toml`:
 ```toml
 source = "claude"
-only = ["cursor", "copilot"]
+only = ["grok", "copilot"]
 exclude = ["zed"]
 generate_agents_md = true
 clean = true

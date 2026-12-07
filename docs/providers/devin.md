@@ -2,7 +2,7 @@
 
 > Cognition's AI IDE, formerly Windsurf. Source: `--from devin`
 
-**Last verified online:** 2026-12-02, against Devin Desktop 3.16.11 and Devin CLI 3000.16.11 (https://docs.devin.ai/desktop/changelog, https://docs.devin.ai/cli/changelog/stable)
+**Last verified online:** 2026-12-07, against Devin Desktop 3.16.16 and Devin CLI 3000.16.16 (https://docs.devin.ai/desktop/changelog, https://docs.devin.ai/cli/changelog/stable, https://static.devin.ai/cli/current/manifest.json)
 
 Windsurf was renamed Devin Desktop in v3.0.12 (2026-06-02). Since v3.6.21
 (2026-07-29) new tabs defaulted to the **Devin Local** agent, and v3.9.19
@@ -28,7 +28,7 @@ conforme's tool id was `windsurf` until 4.0.0 and is now `devin`.
 - CLI: read config from other tools (`read_config_from`): https://docs.devin.ai/cli/reference/configuration/read-config-from
 - CLI: global versus local config (MCP merged by name): https://docs.devin.ai/cli/reference/configuration/global-vs-local
 - CLI: `config.json` keys: https://docs.devin.ai/cli/reference/configuration/config-file
-- CLI commands (`rules list`, `skills list`, `mcp list`, `migrate`): https://docs.devin.ai/cli/reference/commands
+- CLI install: https://docs.devin.ai/cli/index.md, CLI commands (`rules list`, `skills list`, `mcp list`, `migrate`): https://docs.devin.ai/cli/reference/commands
 - CLI extensibility (`.devin/` layout, imported files): https://docs.devin.ai/cli/extensibility/index
 - CLI configuration (layers and precedence): https://docs.devin.ai/cli/extensibility/configuration
 - CLI plugins: https://docs.devin.ai/cli/extensibility/plugins/overview
@@ -89,3 +89,6 @@ conforme's tool id was `windsurf` until 4.0.0 and is now `devin`.
 - Subagents (`.devin/agents/`, also `.agents/agents/`) are marked experimental upstream and are not generated yet (known gap)
 - Hooks and workflows are Devin-specific and not synced
 - The docs live at `docs.devin.ai` (the old `docs.windsurf.com/*` URLs redirect there); `cli.devin.ai/docs/*` redirects to `docs.devin.ai/cli/*`
+
+- CLI 3000.16.16 / Desktop 3.16.16 (2026-12-03) improve cloud configuration imports, including importing enabled Grok Build plugins and retaining both MCP servers from different agents with the same server name; no local configuration format change (https://docs.devin.ai/cli/changelog/stable, https://docs.devin.ai/desktop/changelog).
+- Live CLI check on 2026-12-07: a checksum-verified Devin 3000.16.16 bundle, using a temporary home and `--process-model in-process`, read the generated general and glob rules (`rules list`, `rules show <name>`), both skills (`skills list`, `skills show <name>`), and two stdio/HTTP MCP servers from the project file (`mcp list`, `mcp get <name>`). The manual skill had only the `user` trigger, and listing displayed the generated variable reference for stdio and redacted the HTTP header; actual expansion is still unconfirmed. No login or model call was needed.

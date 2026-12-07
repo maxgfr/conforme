@@ -119,6 +119,9 @@ impl AiToolAdapter for ZooCodeAdapter {
                 true,
                 "Zoo Code",
             ))
+            .chain(config.skills.iter().filter(|skill| skill.manual_invocation).map(|skill| {
+                format!("Zoo Code has no manual-only skill switch: {} may be invoked automatically", skill.name)
+            }))
             .collect()
     }
 
@@ -268,6 +271,22 @@ mod tests {
 
     fn make_adapter() -> ZooCodeAdapter {
         ZooCodeAdapter
+    }
+
+    #[test]
+    fn test_manual_skill_warning() {
+        let config = NormalizedConfig {
+            skills: vec![crate::config::NormalizedSkill {
+                name: "manual-skill".into(),
+                manual_invocation: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(ZooCodeAdapter
+            .warnings(Path::new("/tmp/test"), &config)
+            .iter()
+            .any(|w| w.contains("manual-skill") && w.contains("automatically")));
     }
 
     #[test]

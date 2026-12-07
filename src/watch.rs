@@ -251,6 +251,7 @@ pub(crate) fn source_locations(id: &str) -> &'static [&'static str] {
             ".cursor/rules",
             ".cursor/skills",
             ".cursor/agents",
+            ".grok/agents",
             ".cursor/mcp.json",
             ".cursorrules",
         ],
@@ -271,6 +272,7 @@ pub(crate) fn source_locations(id: &str) -> &'static [&'static str] {
             ".github/agents",
             ".vscode/mcp.json",
             ".github/mcp.json",
+            ".mcp.json",
             ".github/copilot/settings.json",
         ],
         "codex" => &[
@@ -298,7 +300,19 @@ pub(crate) fn source_locations(id: &str) -> &'static [&'static str] {
             ".gemini/skills",
             ".gemini/agents",
         ],
-        "zed" => &[".rules", ".agents/skills", ".zed/settings.json"],
+        "zed" => &[
+            ".rules",
+            ".cursorrules",
+            ".windsurfrules",
+            ".clinerules",
+            ".github/copilot-instructions.md",
+            "AGENT.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "GEMINI.md",
+            ".agents/skills",
+            ".zed/settings.json",
+        ],
         "kiro" => &[
             ".kiro/steering",
             ".kiro/skills",
@@ -458,6 +472,10 @@ mod tests {
             ("grok", ".cursorrules"),
             ("kilo", ".kilo/opencode.jsonc"),
             ("copilot", ".github/mcp.json"),
+            ("copilot", ".mcp.json"),
+            ("grok", ".grok/agents"),
+            ("zed", ".cursorrules"),
+            ("zed", "AGENT.md"),
         ] {
             let paths = get_watch_paths(root, &config(source)).unwrap();
             assert!(

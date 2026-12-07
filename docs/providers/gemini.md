@@ -2,7 +2,7 @@
 
 > Google's AI CLI tool. Source: `--from gemini`
 
-**Last verified online:** 2026-12-02, against Gemini CLI v0.72.0 (https://github.com/google-gemini/gemini-cli/releases)
+**Last verified online:** 2026-12-07, against Gemini CLI v0.72.1 (https://github.com/google-gemini/gemini-cli/releases)
 
 Since 2026-06-18 Gemini CLI serves Gemini Code Assist Standard or Enterprise licences "plus legacy paid API / Vertex keys" (https://github.com/google-gemini/gemini-cli/blob/main/README.md); Google AI Pro, Ultra and free users moved to **Antigravity CLI** (https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli). Antigravity reads the same `GEMINI.md` and `AGENTS.md`, but its project skills live in `.agents/skills/` and its MCP servers in `.agents/mcp_config.json` (remote key `serverUrl`, not `url`/`httpUrl`) (https://antigravity.google/docs/cli/gcli-migration). conforme has an Antigravity target, see [antigravity.md](antigravity.md): it writes `.agents/rules/`, `.agents/skills/`, `.agents/agents/` and `.agents/mcp_config.json`
 
@@ -88,3 +88,7 @@ No activation modes. Single GEMINI.md file, all content always-on.
 - Since v0.66.0 settings placeholders are resolved after `.env` files load ("You can reference variables from your shell environment as well as variables loaded from `.env` files", `docs/reference/configuration.md`, #29750), so a `${VAR}` in `.gemini/settings.json` can come from `.gemini/.env` or `.env`
 - Re-checked 2026-11-09 with Gemini CLI 0.67.0 (`gemini mcp list`, `gemini skills list`, `GEMINI_CLI_HOME` trusting the fixture): both servers with their transport, every skill, and a witness agent with an unknown tool rejected
 - Verified 2026-11-04 with Gemini CLI 0.66.0 (`gemini mcp list`, `gemini skills list`, trusted folder): both servers with their transport, every skill (the "Skill conflict detected" lines for the `.agents/skills` copies, as noted above), and a witness agent with an unknown tool rejected
+
+## Live check
+
+2026-12-07: Gemini CLI 0.72.1 `skills list` and `mcp list` found the two generated skills and both transports. Identically named copies in `.agents/skills` shadowed `.gemini/skills`; dummy loopback/stdio endpoints were intentionally disconnected. An invalid agent tool name in a separate fixture produced an agent loading error, confirming that validation was exercised.

@@ -51,7 +51,7 @@ You can set your source tool once in `.conformerc.toml` or pass it on the comman
 | OpenAI Codex CLI | `AGENTS.md` | Also supports `AGENTS.override.md` (personal; not used as a conforme source) |
 | OpenCode | `AGENTS.md` | OpenCode 2 reads `AGENTS.md`, else `CLAUDE.md` (no `CONTEXT.md` fallback) |
 | Gemini CLI | `GEMINI.md` | Reads AGENTS.md when `context.fileName` in `.gemini/settings.json` names it; conforme writes the first other `context.fileName` entry (none when it names only `AGENTS.md`) |
-| Zed AI | `.rules` | First match wins: `.rules` → `.cursorrules` → `.windsurfrules` → `.clinerules` → `.github/copilot-instructions.md` → `AGENT.md` → `AGENTS.md` → `CLAUDE.md` → `GEMINI.md` |
+| Zed AI | `.rules` (generated; detects `.zed/` too) | First match wins: `.rules` → `.cursorrules` → `.windsurfrules` → `.clinerules` → `.github/copilot-instructions.md` → `AGENT.md` → `AGENTS.md` → `CLAUDE.md` → `GEMINI.md` |
 | DeepSeek Harness (`dsh`) | `AGENTS.md` | Also loads `CLAUDE.md` when present; skills in `.dsh/skills/` |
 | Mistral Vibe | `AGENTS.md` | Project files load only in a trusted folder (`~/.vibe/trusted_folders.toml`) |
 | Kilo Code | `AGENTS.md` | Falls back to `CLAUDE.md`, then `CONTEXT.md`; also loads `.kilo/rules/*.md` (and the legacy `.kilocode/`) |
@@ -98,7 +98,7 @@ Create a `.conformerc.toml` at your project root to customize conforme's behavio
 source = "claude"
 
 # Only sync to these tools (default: all detected)
-only = ["cursor", "copilot", "devin"]
+only = ["grok", "copilot", "devin"]
 
 # Exclude these tools
 exclude = ["zed", "kilo"]
@@ -226,8 +226,8 @@ A plugin the project enables from a marketplace, rather than holds, is a `## Plu
 | Adapter | Rules | Skills | Agents | MCP |
 |---------|-------|--------|--------|-----|
 | Claude Code | `.claude/rules/*.md` | `.claude/skills/` + `.claude/commands/` | `.claude/agents/*.md` | `.mcp.json` (merged) |
-| GitHub Copilot | `.github/instructions/*.instructions.md` | `.github/skills/` | `.github/agents/*.agent.md` | `.vscode/mcp.json` (merged) |
-| Grok Build | `.cursor/rules/*.mdc` | `.cursor/skills/` | `.cursor/agents/*.md` | `.cursor/mcp.json` (merged) |
+| GitHub Copilot | `.github/instructions/*.instructions.md` | `.github/skills/` | `.github/agents/*.agent.md` | `.vscode/mcp.json` + `.github/mcp.json` (merged); native root `.mcp.json` read first |
+| Grok Build | `.cursor/rules/*.mdc` | `.cursor/skills/` | `.cursor/agents/*.md` + `.grok/agents/*.md` | `.cursor/mcp.json` (merged) |
 | Kiro (AWS) | `.kiro/steering/*.md` | `.kiro/skills/` | `.kiro/agents/*.md` | `.kiro/settings/mcp.json` (merged) |
 | Devin Desktop | `.devin/rules/*.md` | `.devin/skills/` | - | `.devin/mcp_config.json` (merged) |
 | Zoo Code | `.roo/rules/*.md` | `.roo/skills/` | - | `.roo/mcp.json` (merged) |
@@ -272,7 +272,7 @@ Agents (sub-agents) are custom AI assistants with a model, tools, and system pro
 |------|------|--------|
 | Claude Code | `.claude/agents/<name>.md` | YAML frontmatter: `name`, `description`, `model` (Claude ids only), `tools` (Claude tool names) |
 | Copilot | `.github/agents/<name>.agent.md` | YAML frontmatter: `name`, `description`, `model` (no other host's alias), `tools` |
-| Grok Build | `.cursor/agents/<name>.md` | YAML frontmatter: `name`, `description`, `model` (no other host's alias; no `tools` — inherited) |
+| Grok Build | `.cursor/agents/<name>.md` and `.grok/agents/<name>.md` (terminal; built-ins left alone) | YAML frontmatter: `name`, `description`, `model` (no other host's alias; no `tools` — inherited) |
 | Kiro | `.kiro/agents/<name>.md` | YAML frontmatter: `description`, `model` (no other host's alias, no `inherit`), `tools` (Kiro tools and tags: `read`, `write`, `shell`, `web`, `@server/tool`, …; name from the file) |
 | Gemini CLI | `.gemini/agents/<name>.md` | YAML frontmatter: `name`, `description`, `kind: local`, `model` (Gemini ids only), `tools` (Gemini tool names) |
 | OpenCode | `.opencode/agents/<name>.md` | Markdown only (OpenCode 2's preferred location); `model` only when written as `provider/model`; the `agent.<name>` keys earlier versions wrote into `opencode.json` are taken out, the user's own keys kept |
@@ -285,6 +285,8 @@ Tools without agents support: Devin Desktop, Zoo Code, Zed AI, DeepSeek Harness.
 
 Claude Code, Gemini CLI, Kiro and Mistral Vibe only accept their own tool names, so common names are translated (`Read` / `read_file` / `read`, `Bash` / `run_shell_command` / `shell`, `WebFetch` / `web_fetch`, …), MCP tools are respelled (`mcp__github__list_issues` / `mcp_github_list_issues` / `@github/list_issues`, and every MCP tool as Gemini `mcp_*` / Kiro `@mcp`), and names with no equivalent are dropped; a restricted list in which nothing translates becomes read-only access (`Read` / `read_file` / `read`) rather than every tool. A skill or agent without a description gets its name as description, since several tools skip one that has none.
 
+Grok Build 2.x discovers native terminal subagents in `.grok/agents/`, so conforme writes both layouts, leaving the terminal built-in names alone. Zed sources use the first existing instruction file in the fallback chain above. OpenCode detects both root JSON and JSONC; a disabled higher-precedence server overrides the active one below it.
+
 ### MCP format equivalence
 
 MCP ([Model Context Protocol](https://modelcontextprotocol.io/)) servers are synced to each tool's native format:
@@ -294,7 +296,7 @@ MCP ([Model Context Protocol](https://modelcontextprotocol.io/)) servers are syn
 | Claude Code | `.mcp.json` (merged) | `mcpServers` | `type: stdio/http`; `env` on stdio, `headers` on HTTP; `${VAR}` references |
 | Grok Build | `.cursor/mcp.json` (merged) | `mcpServers` | `type: stdio` locally, remote is just `url` + `headers`; `${env:VAR}` references |
 | Devin Desktop | `.devin/mcp_config.json` (merged) | `mcpServers` | No `type`; remote is `url` + `transport: http` + `headers`; `${env:VAR}` references |
-| Copilot | `.vscode/mcp.json` + `.github/mcp.json` (both merged) | `servers` / `mcpServers` | VS Code reads `.vscode/mcp.json` (`servers` key, `env` on stdio, `headers` on HTTP, `inputs`/`sandbox` preserved, `${env:VAR}`); Copilot CLI ignores it and reads `.github/mcp.json` (`mcpServers`, Claude Code shape, `${VAR}`; a hand-written bare-format file is read, and its servers move under `mcpServers`, which is all the CLI reads once it is there) after the Claude Code `.mcp.json`, which wins on a name clash; the cloud agent reads neither, its servers are set in the repository settings on GitHub.com |
+| Copilot | `.vscode/mcp.json` + `.github/mcp.json` (both merged) | `servers` / `mcpServers` | VS Code forwards eligible definitions from `.vscode/mcp.json` (`servers` key, `env` on stdio, `headers` on HTTP, `inputs`/`sandbox` preserved, `${env:VAR}`); Copilot CLI ignores it and reads root `.mcp.json` when present, else `.github/mcp.json` (`mcpServers`, Claude Code shape, `${VAR}`; a hand-written bare-format file is read, and its servers move under `mcpServers`, which is all the CLI reads once it is there) after the Claude Code `.mcp.json`, which wins on a name clash; the cloud agent reads neither, its servers are set in the repository settings on GitHub.com |
 | Kiro | `.kiro/settings/mcp.json` (merged) | `mcpServers` | Standard format; `autoApprove`/`disabledTools`/`oauth` preserved |
 | Zoo Code | `.roo/mcp.json` (merged) | `mcpServers` | HTTP uses `type: streamable-http` (not `http`), no `env` on remote servers; Zoo's `alwaysAllow`/`disabledTools` preserved |
 | Gemini CLI | `.gemini/settings.json` (merged) | `mcpServers` | No `type` field, uses `httpUrl` (not `url`) for HTTP |
@@ -403,7 +405,7 @@ conforme hook install  # Pre-commit hook runs `conforme check`
 This generates:
 - `.cursor/rules/typescript.mdc` with `globs: "**/*.ts, **/*.tsx"`
 - `.cursor/skills/deploy/SKILL.md`
-- `.cursor/agents/reviewer.md`
+- `.cursor/agents/reviewer.md` and `.grok/agents/reviewer.md` (desktop and terminal)
 - `.cursor/mcp.json`
 - `.devin/rules/typescript.md` with `trigger: glob`
 - `.github/copilot-instructions.md` + `.github/instructions/typescript.instructions.md`
@@ -429,7 +431,7 @@ This generates:
 
 ```toml
 source = "claude"
-only = ["cursor", "copilot", "devin", "kiro", "gemini"]
+only = ["grok", "copilot", "devin", "kiro", "gemini"]
 ```
 
 **`CLAUDE.md`:**

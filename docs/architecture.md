@@ -190,15 +190,15 @@ src/
                        an agent whose frontmatter is not strict YAML or whose name starts with -, holds : or
                        passes 256 characters; warns about a reserved MCP server name and a credential variable
                        Claude Code reads as empty in a remote server's url and headers
-    grok.rs         — Grok Build: .cursor/rules/**/*.mdc, read recursively (alwaysApply/globs/description), plus .cursorrules; subagents at .cursor/agents/*.md
+    grok.rs         — Grok Build: .cursor/rules/**/*.mdc, read recursively (alwaysApply/globs/description), plus .cursorrules; subagents at .cursor/agents/*.md and .grok/agents/*.md (unified CLI; terminal built-in overrides protected)
     devin.rs        — Devin Desktop (formerly Windsurf): writes .devin/{rules,skills,mcp_config.json}; reads
                        .devin/ and the legacy .windsurf/ (both loaded upstream) and cleans conforme's legacy copies;
                        global_rules.md (.devin/, else .windsurf/) and .windsurfrules are read into the instructions
     copilot.rs      — GitHub Copilot: .github/copilot-instructions.md (applyTo); skills at .github/skills/<name>/SKILL.md; MCP merged into .vscode/mcp.json
                        and .github/mcp.json (a bare-format file is read, and moved under mcpServers on write:
-                       server_settings_file_or_bare); agents read from .github/agents/ recursively;
+                       server_settings_file_or_bare); root .mcp.json takes precedence over .github/mcp.json on read and is protected as a source; agents read from .github/agents/ recursively;
                        warns about an agent named like a Copilot CLI built-in agent;
-                       detected from copilot-instructions.md or .github/{instructions,agents,skills}/
+                       detected from copilot-instructions.md, .github/{instructions,agents,skills}/, .github/mcp.json or .vscode/mcp.json
     codex.rs        — OpenAI Codex CLI: reads AGENTS.md natively; agents at .codex/agents/*.toml; warns when the
                        source has MCP servers or agents and $CODEX_HOME/config.toml (default ~/.codex) trusts
                        neither the project nor its main repository root (codex_trusts: untrusted .codex/ layers
@@ -213,7 +213,7 @@ src/
                        MCP merged into `mcp.servers` of .opencode/opencode.jsonc if it exists, else
                        .opencode/opencode.json — never the root one (Kilo, which refuses `{env:VAR}`, loads it
                        and never reads .opencode/); OpenCode 1 entries (`mcp.<name>`, `agent`) are neither read
-                       nor touched, in any project opencode.json(c)
+                       nor touched, in any project opencode.json(c); root JSONC is detected, and higher-precedence disabled MCP entries replace lower entries
     zoocode.rs      — Zoo Code (community fork of Roo Code): .roo/rules/**/*.md, read recursively (plain Markdown);
                        2–3 digit `NN-` prefix stripped, `Intended scope` comment read back as globs and
                        `Apply when` as an agent-decision description; .roorules read
@@ -222,7 +222,7 @@ src/
                        by default; none when it names only AGENTS.md); on read, the files `context.fileName`
                        names (AGENTS.md among them is read with the AGENTS.md convention); remote agents
                        (`kind: remote`, or an agent card without `kind`) and `_` drafts left alone
-    zed.rs          — Zed AI: .rules file
+    zed.rs          — Zed AI: generates .rules; detects .zed/ too, reads/protects first matching instruction file (AGENTS.md convention if selected)
     kiro.rs         — Kiro (AWS): .kiro/steering/*.md (inclusion/fileMatchPattern); skills read from the
                        shared .agents/skills/ only when .kiro/skills/ has none (a source_files() entry then)
     deepseek.rs     — DeepSeek Harness (dsh): reads AGENTS.md natively; skills at .dsh/skills/<name>/SKILL.md

@@ -2,7 +2,7 @@
 
 > AWS's AI IDE, successor to Amazon Q CLI. Source: `--from kiro`
 
-**Last verified online:** 2026-12-02, against Kiro CLI 3.8.0 and IDE 1.6.8 (https://kiro.dev/changelog/)
+**Last verified online:** 2026-12-07, against Kiro CLI 3.8.2 and IDE 1.6.42 (https://prod.download.cli.kiro.dev/stable/latest/manifest.json, https://kiro.dev/changelog/cli/, https://kiro.dev/changelog/ide/)
 
 ## Official docs
 
@@ -82,7 +82,7 @@
 - A manual rule is pulled into chat with `#steering-file-name`, which names the file, not `name`
 - `auto` (agent-decision) rules must include both `name` and `description`; conforme falls back to the rule name when the source has no description
 - `.kiro/settings/mcp.json` is merged, not owned: Kiro's own per-server state survives, `disabled` is reset so a synced server runs, a file conforme cannot parse is left untouched, and `remove kiro` / `migrate --source kiro` keep the file. Environment references are `${VAR}` (only variables approved in Kiro's settings expand); a `:-default` is dropped
-- Kiro documents no manual-only skill switch: the `disable-model-invocation` and `metadata` keys conforme writes for a manual skill are ignored, and Kiro may still load it on its own
+- Kiro documents no manual-only skill switch: the `disable-model-invocation` and `metadata` keys conforme writes for a manual skill are ignored, and Kiro may still load it on its own (`sync` and `migrate` warn)
 - Kiro always includes a root `AGENTS.md` (and discovers more in subdirectories), without inclusion modes, so in a project that keeps `AGENTS.md` its rules reach Kiro twice and glob/manual rules are always on there. Kiro CLI V3 supports all four steering inclusion modes; CLI V1/V2 load only `always` steering
 - When Kiro is a target, orphan cleanup removes every top-level `.md` in `.kiro/steering/` that the source did not generate, including the `product.md`/`tech.md`/`structure.md` Kiro's "Generate Steering Docs" creates; keep those in the source or set `clean = false`
 - Kiro reads AGENTS.md natively
@@ -96,3 +96,5 @@
 - `includeMcpJson` has no documented default (the configuration reference only says it controls "whether to include MCP servers defined in the MCP configuration files"); conforme does not write it, so whether a generated agent sees `.kiro/settings/mcp.json` is unconfirmed
 - Every Kiro docs page has a Markdown twin at the same path with a `.md` suffix (https://kiro.dev/llms.txt)
 - A Kiro V3 agent's tool IDs reach other hosts: `file_search` → `Glob`, `grep_search` → `Grep`, `remote_web_search` → `WebSearch`, `invoke_sub_agent` → `Agent`, `str_replace` → `Edit`, `fs_append` → `Write`, `execute_pwsh` → `PowerShell` (Claude Code names; Gemini's equivalents likewise)
+
+- Kiro IDE 1.6.32 (2026-12-02) and 1.6.42 (2026-12-04) strengthen workspace trust and reject invalid or oversized MCP installation links; no change to the generated local MCP JSON schema (https://kiro.dev/changelog/ide/). CLI 3.8.1 (2026-12-01) fixes MCP startup in headless runs (https://kiro.dev/changelog/cli/); the stable installer manifest now lists 3.8.2, not yet described in the changelog. Kiro CLI was not installed for this audit.

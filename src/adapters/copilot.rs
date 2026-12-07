@@ -36,7 +36,7 @@ const CLI_BUILTIN_AGENTS: &[&str] = &[
 impl AiToolAdapter for CopilotAdapter {
     /// What its variable syntax cannot carry (see [`crate::mcp::env_ref_losses`])
     /// and the agents Copilot CLI's built-in ones shadow.
-    fn tool_warnings(&self, _project_root: &Path, config: &NormalizedConfig) -> Vec<String> {
+    fn tool_warnings(&self, project_root: &Path, config: &NormalizedConfig) -> Vec<String> {
         let mut warnings = crate::mcp::env_ref_losses(
             &config.mcp_servers,
             crate::mcp::EnvRefStyle::EnvColon,
@@ -51,6 +51,27 @@ impl AiToolAdapter for CopilotAdapter {
                      it in the source to delegate to it there"
                 ));
             }
+        }
+        // Copilot CLI uses the native workspace file instead of
+        // .github/mcp.json if it exists. Claude Code can sync it too, but
+        // when Claude is not a target an existing root file may shadow our
+        // output entirely.
+        let root_mcp = project_root.join(".mcp.json");
+        if !config.mcp_servers.is_empty()
+            && root_mcp.is_file()
+            && !crate::config::read_text(&root_mcp)
+                .ok()
+                .and_then(|content| crate::mcp::parse_mcp_json_or_bare(&content).ok())
+                .is_some_and(|servers| {
+                    servers.len() == config.mcp_servers.len()
+                        && config.mcp_servers.iter().all(|s| servers.contains(s))
+                })
+        {
+            warnings.push(
+                "Copilot CLI reads the existing root .mcp.json instead of .github/mcp.json; \
+                 keep .mcp.json in sync (e.g. also select Claude Code)"
+                    .to_string(),
+            );
         }
         warnings.extend(crate::hooks::copilot_json(&config.hooks, "project").1);
         warnings
@@ -72,6 +93,10 @@ impl AiToolAdapter for CopilotAdapter {
             || ["instructions", "agents", "skills"]
                 .iter()
                 .any(|dir| project_root.join(".github").join(dir).is_dir())
+            || [".github/mcp.json", ".vscode/mcp.json"]
+                .iter()
+                .any(|file| project_root.join(file).is_file())
+        // A root .mcp.json by itself is ambiguous with Claude Code.
     }
 
     fn capabilities(&self) -> crate::adapters::AdapterCapabilities {
@@ -85,12 +110,25 @@ impl AiToolAdapter for CopilotAdapter {
 
     /// `.vscode/mcp.json` also holds VS Code's `inputs` and `sandbox`
     /// settings, and `.github/mcp.json` the CLI's own per-server keys
-    /// (`tools`); conforme only merges its servers into them, so
-    /// `remove`/`migrate` must never delete either wholesale.
+    /// (`tools`); .mcp.json is shared with Claude Code. None is owned,
+    /// so `remove`/`migrate` must never delete it wholesale.
     fn is_shared_file(&self, path: &Path) -> bool {
-        path.ends_with(Path::new(".vscode/mcp.json"))
+        path.ends_with(Path::new(".mcp.json"))
+            || path.ends_with(Path::new(".vscode/mcp.json"))
             || path.ends_with(Path::new(".github/mcp.json"))
             || path.ends_with(Path::new(".github/copilot/settings.json"))
+    }
+
+    /// Copilot CLI and the native VS Code Copilot harness both read the
+    /// workspace-root .mcp.json. Leave that file to Copilot when it is the
+    /// source (a Claude Code target must not overwrite it).
+    fn source_files(&self, project_root: &Path) -> Vec<PathBuf> {
+        let root_mcp = project_root.join(".mcp.json");
+        if root_mcp.is_file() {
+            vec![root_mcp]
+        } else {
+            Vec::new()
+        }
     }
 
     fn managed_directories(&self, project_root: &Path) -> Vec<ManagedDir> {
@@ -176,18 +214,33 @@ impl AiToolAdapter for CopilotAdapter {
             true,
         )?;
 
-        // Read MCP servers from .vscode/mcp.json (VS Code `servers` key), then
-        // the ones only Copilot CLI's .github/mcp.json (`mcpServers`) holds.
-        let mut mcp_servers = Vec::new();
+        // The workspace-root .mcp.json wins over .github/mcp.json for
+        // Copilot CLI (verified with 1.0.121: even unique entries of the
+        // latter are ignored) and is the native format of the VS Code
+        // Copilot harness. Keep any legacy VS Code-only entries too.
+        let root_mcp = project_root.join(".mcp.json");
+        let has_root_mcp = root_mcp.is_file();
+        let mut mcp_servers = if has_root_mcp {
+            let content = crate::config::read_text(&root_mcp)?;
+            crate::mcp::parse_mcp_json_or_bare(&content)?
+        } else {
+            Vec::new()
+        };
         let mcp_path = project_root.join(".vscode").join("mcp.json");
         if mcp_path.exists() {
-            let mcp_content = crate::config::read_text(&mcp_path)?;
-            mcp_servers = crate::mcp::COPILOT_SHAPE.read_file(&mcp_content)?;
+            let content = crate::config::read_text(&mcp_path)?;
+            for server in crate::mcp::COPILOT_SHAPE.read_file(&content)? {
+                if !mcp_servers.iter().any(|s| s.name == server.name) {
+                    mcp_servers.push(server);
+                }
+            }
         }
+        // Without the root file, preserve the previous union and
+        // precedence of .vscode/mcp.json and .github/mcp.json.
         let cli_path = project_root.join(".github").join("mcp.json");
-        if cli_path.exists() {
-            let cli_content = crate::config::read_text(&cli_path)?;
-            for server in crate::mcp::parse_mcp_json_or_bare(&cli_content)? {
+        if !has_root_mcp && cli_path.exists() {
+            let content = crate::config::read_text(&cli_path)?;
+            for server in crate::mcp::parse_mcp_json_or_bare(&content)? {
                 if !mcp_servers.iter().any(|s| s.name == server.name) {
                     mcp_servers.push(server);
                 }
@@ -295,9 +348,10 @@ impl AiToolAdapter for CopilotAdapter {
             &[],
         )?);
         // Copilot CLI never reads .vscode/mcp.json: it loads .github/mcp.json
-        // (or .mcp.json) with `mcpServers`, the Claude Code shape. A server in
-        // both is listed once. A hand-written file in the bare format moves
-        // under `mcpServers`, which is all Copilot CLI reads once it is there.
+        // with `mcpServers`, the Claude Code shape, unless a workspace-root
+        // .mcp.json shadows it. The Claude target handles that root file.
+        // A hand-written file in the bare format moves under `mcpServers`,
+        // which is all Copilot CLI reads once it is there.
         files.extend(crate::json_settings::server_settings_file_or_bare(
             &github_dir.join("mcp.json"),
             "mcpServers",
@@ -557,6 +611,140 @@ mod tests {
         assert!(cli_file.1.contains("\"mcpServers\""));
         assert!(cli_file.1.contains("test-server"));
         assert!(cli_file.1.contains("\"type\": \"stdio\""));
+    }
+
+    #[test]
+    fn test_detect_mcp_config_but_not_ambiguous_root_file() {
+        let adapter = CopilotAdapter;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+
+        std::fs::write(root.join(".mcp.json"), "{}").unwrap();
+        assert!(!adapter.detect(root));
+        for relative in [".github/mcp.json", ".vscode/mcp.json"] {
+            let path = root.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "{}").unwrap();
+            assert!(adapter.detect(root), "{relative}");
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn test_native_root_mcp_shadows_cli_file_and_wins_legacy_conflicts() {
+        let adapter = CopilotAdapter;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".github")).unwrap();
+        std::fs::create_dir_all(root.join(".vscode")).unwrap();
+
+        // The native file also accepts the CLI's bare format.
+        let root_file = root.join(".mcp.json");
+        std::fs::write(
+            &root_file,
+            r#"{
+                "native": {"command": "native-command"},
+                "shared": {"command": "native-winner"}
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".github/mcp.json"),
+            r#"{"mcpServers": {
+                "github": {"command": "github-command"},
+                "shared": {"command": "github-winner"}
+            }}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".vscode/mcp.json"),
+            r#"{"servers": {
+                "legacy": {"type": "stdio", "command": "legacy-command"},
+                "shared": {"type": "stdio", "command": "legacy-winner"}
+            }}"#,
+        )
+        .unwrap();
+
+        let read = adapter.read(root).unwrap();
+        assert_eq!(read.mcp_servers.len(), 3);
+        assert!(read.mcp_servers.iter().any(|s| s.name == "native"));
+        assert!(read.mcp_servers.iter().any(|s| s.name == "legacy"));
+        assert!(!read.mcp_servers.iter().any(|s| s.name == "github"));
+        assert_eq!(
+            read.mcp_servers
+                .iter()
+                .find(|s| s.name == "shared")
+                .unwrap()
+                .transport,
+            McpTransport::Stdio {
+                command: "native-winner".to_string(),
+                args: vec![],
+            }
+        );
+        assert_eq!(adapter.source_files(root), vec![root_file.clone()]);
+        assert!(adapter.is_shared_file(&root_file));
+
+        // Without the root file the former VS Code + GitHub combination
+        // still works, including stable precedence between them.
+        std::fs::remove_file(&root_file).unwrap();
+        let read = adapter.read(root).unwrap();
+        assert_eq!(read.mcp_servers.len(), 3);
+        assert!(!read.mcp_servers.iter().any(|s| s.name == "native"));
+        assert!(read.mcp_servers.iter().any(|s| s.name == "github"));
+        assert!(read.mcp_servers.iter().any(|s| s.name == "legacy"));
+        assert_eq!(
+            read.mcp_servers
+                .iter()
+                .find(|s| s.name == "shared")
+                .unwrap()
+                .transport,
+            McpTransport::Stdio {
+                command: "legacy-winner".to_string(),
+                args: vec![],
+            }
+        );
+        assert!(adapter.source_files(root).is_empty());
+    }
+
+    #[test]
+    fn test_copilot_source_protects_native_mcp_when_syncing_claude() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".github")).unwrap();
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+        std::fs::create_dir_all(root.join(".cursor")).unwrap();
+        std::fs::create_dir_all(root.join(".vscode")).unwrap();
+        std::fs::write(
+            root.join(".vscode/mcp.json"),
+            r#"{"servers":{"legacy":{"type":"stdio","command":"legacy-command"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".github/copilot-instructions.md"),
+            "Be helpful.\n",
+        )
+        .unwrap();
+        std::fs::write(root.join(".conformerc.toml"), "source = \"copilot\"\n").unwrap();
+        let source = r#"{
+            // Keep this Copilot-native configuration, including tool options.
+            "mcpServers": {
+                "native": {"type": "stdio", "command": "native-command", "tools": ["*"]}
+            }
+        }"#;
+        let root_file = root.join(".mcp.json");
+        std::fs::write(&root_file, source).unwrap();
+        let only = vec!["claude".to_string(), "grok".to_string()];
+        crate::sync::run_sync(root, false, Some(&only), None, false, false).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&root_file).unwrap(), source);
+        assert!(root.join("CLAUDE.md").is_file());
+        let grok_mcp = std::fs::read_to_string(root.join(".cursor/mcp.json")).unwrap();
+        assert!(grok_mcp.contains("native-command"));
+        assert!(grok_mcp.contains("native"));
+        assert!(grok_mcp.contains("legacy-command"));
+        assert!(!std::fs::read_to_string(&root_file)
+            .unwrap()
+            .contains("legacy-command"));
     }
 
     #[test]

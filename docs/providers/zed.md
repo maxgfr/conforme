@@ -2,7 +2,7 @@
 
 > High-performance editor with AI agent. Source: `--from zed`
 
-**Last verified online:** 2026-12-02, against Zed 1.30.2 (https://zed.dev/releases/stable)
+**Last verified online:** 2026-12-07, against Zed 1.31.0 (https://zed.dev/releases/stable)
 
 ## Official docs
 
@@ -23,7 +23,7 @@
 
 | Feature | Path | Format |
 |---------|------|--------|
-| Rules | `.rules` | Single plain markdown file (no frontmatter) |
+| Rules | `.rules` generated; first existing instruction file read (see fallback order) | Single plain markdown file (no frontmatter) |
 | Skills | `.agents/skills/<name>/SKILL.md` | YAML frontmatter: `name`, `description` (shared `.agents/skills/` location) |
 | MCP | `.zed/settings.json` | JSON: `{ "context_servers": { "<name>": { "command", "args" } } }` |
 
@@ -40,6 +40,8 @@ Fallback chain: `.rules` -> `.cursorrules` -> `.windsurfrules` -> `.clinerules` 
 - Capabilities: skills, MCP
 - No activation modes, no agents
 - All rules merged into single `.rules` file
+- Detected by `.rules` or a `.zed/` directory; a generic fallback such as `AGENTS.md` alone does not detect Zed.
+- With Zed as the source, reads the first existing instruction file in the fallback order above (Zed's own [instruction search order](https://zed.dev/docs/ai/instructions#project-instructions)). Only when `AGENTS.md` wins, its conforme sections are parsed; that first existing file is protected as a source file (never overwritten by another target, gitignored or deleted).
 - Skills synced to the shared `.agents/skills/<name>/SKILL.md` location; `read()` reads them back
 - A legacy `command: { path, args, env }` object is read like the flat form: Zed still loads it, since its settings store migrates project settings in memory (`parse_and_migrate_zed_settings`, https://github.com/zed-industries/zed/blob/main/crates/settings/src/settings_store.rs, `flatten_context_server_command`, https://github.com/zed-industries/zed/blob/main/crates/migrator/src/migrations/m_2025_06_27/settings.rs)
 - Server keys conforme does not write (`timeout`, `remote`, `oauth`) are kept on merge
@@ -58,6 +60,7 @@ Fallback chain: `.rules` -> `.cursorrules` -> `.windsurfrules` -> `.clinerules` 
   - An extension context server configured only through `settings` (no `command`, no `url`) has no portable form: conforme skips it on read and keeps it untouched on write
   - Zed expands no variable references (none documented or found in its source): values are copied as they are, so a `${VAR}` from another tool stays literal; conforme writes it as is and `sync`/`migrate` warn about that server
 - Project skills and project MCP servers only take effect in a trusted worktree (project MCP servers auto-start only when the project is trusted)
+- Zed 1.31.0 (https://zed.dev/releases/stable/1.31.0) also loads remote-machine global `~/.agents/skills/` for SSH, WSL and dev container projects; conforme synchronizes project skill folders only.
 - Zed has "Agent Profiles" but configured via settings, not project files
 - The old `zed.dev/docs/ai/rules` page is gone (404): as of Zed v1.4.0 reusable rules were replaced by **Skills** and always-on rules by **Instructions**. `.rules` itself still works as a project instruction file — it is just documented on the Instructions page now
 - Personal instructions live at `~/.config/zed/AGENTS.md` (macOS/Linux) or `%APPDATA%\Zed\AGENTS.md`; project instruction files override them
@@ -68,3 +71,7 @@ Fallback chain: `.rules` -> `.cursorrules` -> `.windsurfrules` -> `.clinerules` 
 - "**50KB catalog budget.** The total size of all skill names and descriptions is capped at 50KB. Skills that don't fit are dropped from the catalog with a warning in the UI" (https://zed.dev/docs/ai/skills, `MAX_SKILL_DESCRIPTIONS_SIZE: usize = 50 * 1024` in `crates/agent_skills/agent_skills.rs`, v1.30.2). conforme does not check that total
 - The skills page says a name must "Not contain consecutive hyphens (`--`)", but `validate_name` (same file, v1.30.2) checks only length, a leading or trailing hyphen and the character set (docs versus source); conforme's `sanitize_name` collapses runs of hyphens anyway, so either reading is met
 - New page https://zed.dev/docs/ai/agents compares the Zed Agent, external agents and terminal threads; it holds no config
+
+## Live check
+
+2026-12-07: official documentation and v1.31.0 source checked, but no IDE runtime witness.

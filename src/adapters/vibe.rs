@@ -22,8 +22,8 @@ pub struct VibeAdapter;
 const INSTRUCTION_FILES: &[&str] = &["AGENTS.md"];
 
 /// Names a synced subagent may not take in `.vibe/agents/`. Vibe's built-in
-/// agents (`BuiltinAgentName` in Vibe 3.2.0 `vibe/core/agents/models.py`:
-/// `default`, `explore`, `lean`) are replaced by a custom file of that name;
+/// agents (`BuiltinAgentName` in Vibe 3.2.1 `vibe/core/agents/models.py`:
+/// `default`, `explore`) are replaced by a custom file of that name;
 /// `default` is "the standard agent, used when `default_agent` is unset"
 /// (https://docs.mistral.ai/vibe/code/cli/agents), so a subagent there would
 /// become the start agent and Vibe would fail (a subagent cannot start a
@@ -31,11 +31,11 @@ const INSTRUCTION_FILES: &[&str] = &["AGENTS.md"];
 /// smart-approve, auto-approve) are no agents since Vibe 3.1.4, and "a
 /// project's `.vibe/agents/` can no longer redefine an approval policy
 /// (`ask.toml`, `auto-approve.toml`, ...): the file is ignored with a config
-/// issue" (CHANGELOG 3.1.4). Vibe 3 has no built-in `plan` agent any more.
+/// issue" (CHANGELOG 3.1.4). Vibe 3 has no built-in `plan` agent any more,
+/// and Vibe 3.2.1 retired `lean`, allowing a custom agent of that name.
 const BUILTIN_AGENTS: &[&str] = &[
     "default",
     "explore",
-    "lean",
     "ask",
     "accept-edits",
     "smart-approve",

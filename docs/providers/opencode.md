@@ -2,7 +2,7 @@
 
 > Open-source AI CLI tool. Source: `--from opencode`
 
-**Last verified online:** 2026-12-02, against OpenCode 2 2.4.3 (https://github.com/anomalyco/opencode/releases, Homebrew `opencode-v2` 2.2.7). conforme targets OpenCode 2 only; OpenCode 1 (v1.19.x) is no longer a target.
+**Last verified online:** 2026-12-07, against OpenCode 2 2.4.5 (https://github.com/anomalyco/opencode/releases, local CLI 2.4.5). conforme targets OpenCode 2 only; OpenCode 1 (v1.19.x) is no longer a target.
 
 ## Official docs
 
@@ -36,6 +36,7 @@ No activation modes. Reads AGENTS.md natively (all content always-on).
 
 - File: `src/adapters/opencode.rs`
 - ID: `opencode`
+- Detection: `.opencode/`, root `opencode.json` or root `opencode.jsonc` (https://opencode.ai/docs/config/)
 - Capabilities: skills, agents, MCP
 - No activation modes
 - Reads `AGENTS.md`, else `CLAUDE.md`: "In any directory without an `AGENTS.md`, OpenCode reads `CLAUDE.md` instead" (https://opencode.ai/docs/instructions/, `packages/core/src/instruction-discovery.ts`, "CLAUDE.md stands in for AGENTS.md in a directory that has none"). OpenCode 2 first dropped OpenCode 1's fallbacks (https://opencode.ai/docs/migrate-v1/#instruction-files) and v2.3.1 (#64474) brought `CLAUDE.md` back: "OpenCode again reads `CLAUDE.md` in any directory that has no `AGENTS.md` … Set `OPENCODE_DISABLE_CLAUDE_CODE` or `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT` to skip every `CLAUDE.md`" (https://github.com/anomalyco/opencode/releases); `CONTEXT.md` is still not read. With OpenCode as the source, the file it reads is its `source_files()`
@@ -46,7 +47,7 @@ No activation modes. Reads AGENTS.md natively (all content always-on).
 - `.opencode/agents/<name>.md` named like a built-in agent (`build`, `plan`, `general`, `explore`, `compaction`, `title`, `summary`) is the user's override: never read, written nor swept
 - `read()` round-trips AGENTS.md (else CLAUDE.md) plus skills (`.opencode/skills/`, `.opencode/skill/`), agents (`.opencode/agents/`, `.opencode/agent/`, then the `agents` key, prompt in `system`; the markdown files win on a name clash; a `disabled` / `disable` entry is skipped) and MCP (`mcp.servers` of every project `opencode.json(c)`, later files winning). OpenCode 1's `agent` key and `mcp.<name>` entries are not read. AGENTS.md is parsed with conforme's convention (instructions plus `## Rule:` sections), and its `## Skill:`/`## Agent:`/`## MCP:` sections are added to what this tool's own files hold (which win on a name clash). With this tool as the source, AGENTS.md *is* the source: sync never regenerates it and `gitignore install` keeps it tracked
 - Editor variables (`${workspaceFolder}`) are written verbatim, not as `{env:workspaceFolder}`; `sync` warns that OpenCode does not resolve them, and that `${VAR:-default}` loses its default in `{env:VAR}`
-- A server with `disabled: true` is not read when OpenCode is the source, and is kept in the file when it is a target
+- A server with `disabled: true` is not read when OpenCode is the source, even when the disabled definition overrides an active definition in a lower-precedence file (https://opencode.ai/docs/mcp-servers/); it is kept in the file when OpenCode is a target
 
 ## Notes
 
@@ -71,6 +72,8 @@ No activation modes. Reads AGENTS.md natively (all content always-on).
 A manual skill is written with `disable-model-invocation: true`, which OpenCode 2 reads "for the same effect as `opencode/autoinvoke: false`": the skill is left out of the model's list and can still be loaded by ID (`@name` in a prompt). conforme no longer writes `metadata.opencode/autoinvoke`; it still reads `metadata.opencode/autoinvoke: false` as manual. To stop OpenCode from loading a skill at all, add a `permissions` rule `{ "action": "skill", "resource": "<name>", "effect": "deny" }`; skill synchronization does not change user permissions.
 
 ## Live check
+
+2026-12-07: OpenCode 2.4.5 in an isolated temporary service: `debug config`, `debug agents` and `api skill.list` discovered generated project configuration and both fixture skills, including `autoinvoke: false` for the manual skill.
 
 OpenCode 2's debug commands talk to a background service and reject `--standalone`. With an isolated `HOME`/`XDG_*` (and `opencode service set port <free port>` there, since another service may hold the default port), in the project:
 
