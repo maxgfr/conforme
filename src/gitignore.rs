@@ -297,6 +297,16 @@ pub fn uninstall(project_root: &Path, verbose: bool) -> Result<()> {
     }
 
     let updated = remove_block(&content)?;
+    // conforme never leaves a blank file: one that held only its block goes.
+    if updated.trim().is_empty() {
+        std::fs::remove_file(&gitignore_path)
+            .with_context(|| format!("failed to remove {}", gitignore_path.display()))?;
+        println!(
+            "{} Removed .gitignore (it held only conforme's block).",
+            "+".green()
+        );
+        return Ok(());
+    }
     std::fs::write(&gitignore_path, updated)?;
 
     println!("{} Removed conforme block from .gitignore.", "+".green());

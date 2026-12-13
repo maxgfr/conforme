@@ -4003,6 +4003,44 @@ fn test_gitignore_with_a_broken_block_is_left_untouched() {
     assert_eq!(fs::read_to_string(root.join(".gitignore")).unwrap(), broken);
 }
 
+#[test]
+fn test_gitignore_uninstall_removes_the_file_it_created() {
+    // conforme never leaves a blank file: a `.gitignore` that held only the
+    // conforme block goes with it.
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::write(root.join("AGENTS.md"), "# Rules\n").unwrap();
+    run(root, &["gitignore", "install"])
+        .success()
+        .stdout(predicate::str::contains(".gitignore created."));
+    run(root, &["gitignore", "uninstall"])
+        .success()
+        .stdout(predicate::str::contains(
+            "Removed .gitignore (it held only conforme's block).",
+        ));
+    assert!(!root.join(".gitignore").exists());
+}
+
+#[test]
+fn test_gitignore_uninstall_keeps_the_user_lines() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::write(root.join("AGENTS.md"), "# Rules\n").unwrap();
+    fs::write(root.join(".gitignore"), "target/\n*.log\n").unwrap();
+    run(root, &["gitignore", "install"])
+        .success()
+        .stdout(predicate::str::contains(".gitignore updated."));
+    run(root, &["gitignore", "uninstall"])
+        .success()
+        .stdout(predicate::str::contains(
+            "Removed conforme block from .gitignore.",
+        ));
+    assert_eq!(
+        fs::read_to_string(root.join(".gitignore")).unwrap(),
+        "target/\n*.log\n"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn test_symlink_loop_in_rules_dir_does_not_hang_or_crash() {
@@ -6487,6 +6525,73 @@ fn test_codex_bundle_through_the_repository_marketplace() {
     let config = fs::read_to_string(root.join(".codex/config.toml")).unwrap();
     assert!(config.contains("[plugins.\"theirs@team\"]"), "{config}");
     assert!(!config.contains("review-kit"), "{config}");
+}
+
+/// A Claude Code bundle's hooks reach the Codex bundle (Codex 0.175.0:
+/// "Agent Plugins can now declare hooks in `plugin.json`"), declared by the
+/// root manifest's `com.openai` extension, and come back whole into a Claude
+/// Code bundle with Codex as the source.
+#[test]
+fn test_codex_bundle_hooks_round_trip_with_claude() {
+    let dir = claude_plugin_project();
+    let root = dir.path();
+    for tool in [".cursor", ".vibe", ".agents"] {
+        fs::remove_dir_all(root.join(tool)).unwrap();
+    }
+    fs::create_dir_all(root.join(".codex")).unwrap();
+
+    let out = conforme()
+        .args(["-C", root.to_str().unwrap(), "sync"])
+        .assert()
+        .success();
+    let stderr = String::from_utf8_lossy(&out.get_output().stderr).to_string();
+    assert!(
+        stderr.contains("(Claude Code, Mistral Vibe, Antigravity CLI, Codex)"),
+        "{stderr}"
+    );
+
+    let bundle = root.join(".codex/plugins/review-kit");
+    let manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(bundle.join("plugin.json")).unwrap()).unwrap();
+    assert_eq!(
+        manifest["extensions"]["com.openai"]["hooks"],
+        "./hooks/hooks.json"
+    );
+    let hooks: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(bundle.join("hooks/hooks.json")).unwrap())
+            .unwrap();
+    let handler = &hooks["hooks"]["PreToolUse"][0];
+    assert_eq!(handler["matcher"], "Bash");
+    assert_eq!(handler["hooks"][0]["command"], "${PLUGIN_ROOT}/guard.sh");
+    assert_eq!(handler["hooks"][0]["timeout"], 10);
+    conforme()
+        .args(["-C", root.to_str().unwrap(), "check"])
+        .assert()
+        .success();
+
+    // Back into Claude Code from Codex.
+    fs::remove_dir_all(root.join(".claude/skills/review-kit")).unwrap();
+    fs::remove_file(root.join("AGENTS.md")).unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"codex\"\n").unwrap();
+    conforme()
+        .args(["-C", root.to_str().unwrap(), "sync"])
+        .assert()
+        .success();
+    let claude: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(root.join(".claude/skills/review-kit/hooks/hooks.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        claude,
+        serde_json::json!({ "hooks": { "PreToolUse": [{
+            "matcher": "Bash",
+            "hooks": [{
+                "type": "command",
+                "command": "${CLAUDE_PLUGIN_ROOT}/guard.sh",
+                "timeout": 10
+            }]
+        }] } })
+    );
 }
 
 /// A disabled plugin is listed but switched off in Codex.

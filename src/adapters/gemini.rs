@@ -70,7 +70,9 @@ pub fn instructions_file(project_root: &Path) -> Option<String> {
 pub struct GeminiAdapter;
 
 impl AiToolAdapter for GeminiAdapter {
-    /// What its variable syntax cannot carry (see [`crate::mcp::env_ref_losses`]).
+    /// What its variable syntax cannot carry (see [`crate::mcp::env_ref_losses`]),
+    /// and each manual skill: Gemini's skill loader reads only `name` and
+    /// `description`, so `disable-model-invocation` does not stop it.
     fn tool_warnings(&self, _project_root: &Path, config: &NormalizedConfig) -> Vec<String> {
         crate::mcp::env_ref_losses(
             &config.mcp_servers,
@@ -78,6 +80,20 @@ impl AiToolAdapter for GeminiAdapter {
             false,
             "Gemini CLI",
         )
+        .into_iter()
+        .chain(
+            config
+                .skills
+                .iter()
+                .filter(|skill| skill.manual_invocation)
+                .map(|skill| {
+                    format!(
+                "Gemini CLI has no manual-only skill switch: {} may be invoked automatically",
+                crate::config::sanitize_name(&skill.name)
+            )
+                }),
+        )
+        .collect()
     }
 
     fn name(&self) -> &str {
@@ -398,6 +414,27 @@ mod tests {
         assert!(agent_file.1.contains("model: gemini-3-flash"));
         assert!(agent_file.1.contains("- read_file"));
         assert!(agent_file.1.contains("Review code."));
+    }
+
+    /// Gemini CLI's skill loader reads only `name` and `description`, so a
+    /// manual skill is auto-invocable there: sync must say so.
+    #[test]
+    fn test_manual_skill_warning() {
+        let config = NormalizedConfig {
+            skills: vec![crate::config::NormalizedSkill {
+                name: "Manual Check".into(),
+                manual_invocation: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let warnings = make_adapter().warnings(Path::new("/tmp/test"), &config);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("manual-check") && w.contains("automatically")),
+            "{warnings:?}"
+        );
     }
 
     #[test]

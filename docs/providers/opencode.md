@@ -2,7 +2,7 @@
 
 > Open-source AI CLI tool. Source: `--from opencode`
 
-**Last verified online:** 2026-12-07, against OpenCode 2 2.4.5 (https://github.com/anomalyco/opencode/releases, local CLI 2.4.5). conforme targets OpenCode 2 only; OpenCode 1 (v1.19.x) is no longer a target.
+**Last verified online:** 2026-12-13, against OpenCode 2 2.5.1 (https://github.com/anomalyco/opencode/releases, local CLI 2.5.1). conforme targets OpenCode 2 only; OpenCode 1 (v1.19.x) is no longer a target.
 
 ## Official docs
 
@@ -56,7 +56,7 @@ No activation modes. Reads AGENTS.md natively (all content always-on).
 - **Env var key is `"environment"`** (not `"env"`), and only local servers have it; conforme writes no `environment` on a remote server
 - Variable references are `{env:VAR}`; conforme writes `{env:VAR}` for a normalized `${VAR}` and reads it back
 - A remote server "uses the MCP Streamable HTTP transport" (https://opencode.ai/docs/mcp-servers/#remote); the 2.1.0 binary holds `StreamableHTTPClientTransport` and no `SSEClientTransport`. A legacy SSE server is written as `type: "remote"` and `sync` warns that it connects only if the server also speaks streamable HTTP; it reads back as streamable HTTP (no SSE marker)
-- Per-server keys conforme never emits (`cwd`, `timeout`, `oauth`, `codemode`, `protocol`, `pool` added in 2.2.6, …) are kept, and so are `mcp.timeout` and any other member of `mcp`; `disabled` is reset so a synced server is not left hidden. A file conforme cannot parse is left untouched (sync fails instead of rewriting it), and `remove opencode` / `migrate --source opencode` leave `opencode.json(c)` in place
+- Per-server keys conforme never emits (`cwd`, `timeout`, `oauth`, `codemode`, `protocol`, `pool` added in 2.2.6, …) are kept (2.5.0: "Remote MCP servers now share one connection across all your open directories … Set `pool: false` on a server to opt out.", https://github.com/anomalyco/opencode/releases/tag/v2.5.0), and so are `mcp.timeout` and any other member of `mcp`; `disabled` is reset so a synced server is not left hidden. A file conforme cannot parse is left untouched (sync fails instead of rewriting it), and `remove opencode` / `migrate --source opencode` leave `opencode.json(c)` in place
 - Overrides of the built-in agents and `agents` entries with neither a prompt nor a `description` only tune an agent defined elsewhere, so they are not read as agents. An agent named like a built-in one is not written either: it would override the built-in. V2 has no built-in `scout` agent
 - Agent `model` must be `provider/model` (optionally `#variant`); conforme only writes `provider/model` values and otherwise leaves `model` out (OpenCode then uses the parent session's model)
 - Agents and skills are always written with a `description` (a skill without one is not advertised), falling back to the name
@@ -72,6 +72,8 @@ No activation modes. Reads AGENTS.md natively (all content always-on).
 A manual skill is written with `disable-model-invocation: true`, which OpenCode 2 reads "for the same effect as `opencode/autoinvoke: false`": the skill is left out of the model's list and can still be loaded by ID (`@name` in a prompt). conforme no longer writes `metadata.opencode/autoinvoke`; it still reads `metadata.opencode/autoinvoke: false` as manual. To stop OpenCode from loading a skill at all, add a `permissions` rule `{ "action": "skill", "resource": "<name>", "effect": "deny" }`; skill synchronization does not change user permissions.
 
 ## Live check
+
+2026-12-13: OpenCode 2.5.1, `debug config`, `debug agents` and `api skill.list`: the generated configuration, agents and skills loaded, `autoinvoke: false` on the manual skill.
 
 2026-12-07: OpenCode 2.4.5 in an isolated temporary service: `debug config`, `debug agents` and `api skill.list` discovered generated project configuration and both fixture skills, including `autoinvoke: false` for the manual skill.
 

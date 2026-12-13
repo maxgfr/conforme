@@ -2376,16 +2376,13 @@ fn test_roundtrip_plugin_bundles() {
             Some("# Review kit\n"),
             "{name}"
         );
-        // Codex bundles hold no hooks; the others read the hook back whole.
-        if adapter.id() == "codex" {
-            assert!(kit.hooks.is_empty(), "{name}");
-        } else {
-            assert_eq!(kit.hooks.len(), 1, "{name}: {:?}", kit.hooks);
-            assert_eq!(kit.hooks[0].event, "PreToolUse", "{name}");
-            assert_eq!(kit.hooks[0].matcher.as_deref(), Some("Bash"), "{name}");
-            assert_eq!(kit.hooks[0].command, "${PLUGIN_ROOT}/guard.sh", "{name}");
-            assert_eq!(kit.hooks[0].timeout, Some(10), "{name}");
-        }
+        // Every bundle format, Codex's included (0.175.0), reads the hook
+        // back whole.
+        assert_eq!(kit.hooks.len(), 1, "{name}: {:?}", kit.hooks);
+        assert_eq!(kit.hooks[0].event, "PreToolUse", "{name}");
+        assert_eq!(kit.hooks[0].matcher.as_deref(), Some("Bash"), "{name}");
+        assert_eq!(kit.hooks[0].command, "${PLUGIN_ROOT}/guard.sh", "{name}");
+        assert_eq!(kit.hooks[0].timeout, Some(10), "{name}");
         if holds_rules {
             assert_eq!(kit.instructions, "Review every change.", "{name}");
             assert_eq!(kit.rules[0].name, "style", "{name}");

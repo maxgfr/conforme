@@ -21,4 +21,4 @@ sync" list of CLAUDE.md names is updated where the change touches it:
 For each item, say whether the change needs it and whether it is done, quoting
 the line that is missing or outdated. Do not edit files. End with the list of
 updates still needed, or "Docs in step" when there are none."""
-enabled_tools = ["read_file", "grep", "bash"]
+enabled_tools = ["read_file", "bash"]
