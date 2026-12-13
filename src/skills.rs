@@ -642,6 +642,81 @@ pub const DEEPSEEK_SKILLS: SkillShape = shape(".dsh/skills");
 /// ignores them and has no manual-only mechanism.
 pub const GEMINI_SKILLS: SkillShape = shape(".gemini/skills");
 
+/// The frontmatter fields of `skill`'s `SKILL.md` in a tool of `shape`.
+fn skill_fields(skill: &NormalizedSkill, shape: &SkillShape) -> frontmatter::Fields {
+    let mut fields = BTreeMap::new();
+    fields.insert(
+        "name".to_string(),
+        serde_norway::Value::String(sanitize_name(&skill.name)),
+    );
+    fields.insert(
+        "description".to_string(),
+        serde_norway::Value::String(description_or_name(&skill.description, &skill.name)),
+    );
+    if let Some(separator) = shape.allowed_tools {
+        if !skill.allowed_tools.is_empty() {
+            fields.insert(
+                "allowed-tools".to_string(),
+                serde_norway::Value::String(skill.allowed_tools.join(separator)),
+            );
+        }
+    }
+    match shape.manual {
+        ManualInvocation::DisableModelInvocation => add_invocation_fields(&mut fields, skill),
+        ManualInvocation::UserTrigger if skill.manual_invocation => {
+            fields.insert(
+                "triggers".to_string(),
+                serde_norway::Value::Sequence(vec!["user".into()]),
+            );
+        }
+        ManualInvocation::UserTrigger => {}
+    }
+    fields
+}
+
+/// The largest frontmatter Claude Code loads, in bytes. Claude Code 2.1.340:
+/// "Changed skills, commands, and agents from a project or plugin to not load
+/// if the frontmatter at the top of their file is over 64 KB"
+/// (https://code.claude.com/docs/en/changelog). The changelog does not say
+/// whether the `---` fences count: conforme counts the YAML between them
+/// (they add 8 bytes) against 64 × 1024 bytes.
+pub const CLAUDE_FRONTMATTER_LIMIT: usize = 64 * 1024;
+
+/// The size in bytes of a frontmatter block's YAML, between the fences, as
+/// [`frontmatter::serialize`] writes it.
+fn frontmatter_len(fields: &frontmatter::Fields) -> usize {
+    serde_norway::to_string(fields).map_or(0, |yaml| yaml.trim_end().len())
+}
+
+/// The skills and agents whose frontmatter Claude Code would not load
+/// ([`CLAUDE_FRONTMATTER_LIMIT`]), as `skill <name> (<bytes> bytes)` /
+/// `agent <name> (<bytes> bytes)`, `prefix` put in front (a plugin's).
+pub(crate) fn claude_oversized_frontmatter(
+    skills: &[NormalizedSkill],
+    agents: &[NormalizedAgent],
+    prefix: &str,
+) -> Vec<String> {
+    let skills = skills.iter().map(|skill| {
+        (
+            "skill",
+            &skill.name,
+            frontmatter_len(&skill_fields(skill, &CLAUDE_SKILLS)),
+        )
+    });
+    let agents = agents.iter().map(|agent| {
+        (
+            "agent",
+            &agent.name,
+            frontmatter_len(&claude_agent_fields(agent)),
+        )
+    });
+    skills
+        .chain(agents)
+        .filter(|(_, _, len)| *len > CLAUDE_FRONTMATTER_LIMIT)
+        .map(|(kind, name, len)| format!("{prefix}{kind} {} ({len} bytes)", sanitize_name(name)))
+        .collect()
+}
+
 /// Generate a tool's skill folders (see [`SkillShape`]).
 pub fn generate_skills(
     project_root: &Path,
@@ -665,34 +740,8 @@ pub fn generate_skills_in(
     let mut files = Vec::new();
 
     for skill in skills {
-        let skill_name = sanitize_name(&skill.name);
-        let skill_dir = skills_dir.join(&skill_name);
-
-        let mut fields = BTreeMap::new();
-        fields.insert("name".to_string(), serde_norway::Value::String(skill_name));
-        fields.insert(
-            "description".to_string(),
-            serde_norway::Value::String(description_or_name(&skill.description, &skill.name)),
-        );
-        if let Some(separator) = shape.allowed_tools {
-            if !skill.allowed_tools.is_empty() {
-                fields.insert(
-                    "allowed-tools".to_string(),
-                    serde_norway::Value::String(skill.allowed_tools.join(separator)),
-                );
-            }
-        }
-        match shape.manual {
-            ManualInvocation::DisableModelInvocation => add_invocation_fields(&mut fields, skill),
-            ManualInvocation::UserTrigger if skill.manual_invocation => {
-                fields.insert(
-                    "triggers".to_string(),
-                    serde_norway::Value::Sequence(vec!["user".into()]),
-                );
-            }
-            ManualInvocation::UserTrigger => {}
-        }
-
+        let skill_dir = skills_dir.join(sanitize_name(&skill.name));
+        let fields = skill_fields(skill, shape);
         let content = frontmatter::serialize(&fields, &format!("{}\n", skill.content))?;
         files.push((skill_dir.join("SKILL.md"), content));
         files.extend(bundled_outputs(&skill_dir, skill));
@@ -705,21 +754,23 @@ pub fn generate_skills_in(
 }
 
 /// Mistral Vibe's built-in tools, by the Gemini CLI name `gemini_tools`
-/// translates to first: custom subagents get built-in tools only.
+/// translates to first: custom subagents get built-in tools only. Search and
+/// subagent tools have none: Vibe 3.2.3 retired `grep` ("the agent searches
+/// through `bash`") and `task` ("subagents are started with the built-in
+/// `agents.spawn` tool"), and "a tool filter naming one matches nothing"
+/// (`RETIRED_TOOL_NAMES`, `vibe/core/config/_setting_keys.py`), so they are
+/// left out ([`vibe_ungranted_tools`]). Reading a Vibe file back still maps
+/// `grep` and `task` through `TOOL_EQUIVALENTS`.
 const VIBE_TOOLS: &[(&str, &str)] = &[
     ("read_file", "read_file"),
     ("read_many_files", "read_file"),
     ("list_directory", "read_file"),
-    ("glob", "grep"),
-    ("grep_search", "grep"),
-    ("search_file_content", "grep"),
     ("write_file", "write_file"),
     ("replace", "edit"),
     ("run_shell_command", "bash"),
     ("web_fetch", "web_fetch"),
     ("google_web_search", "web_search"),
     ("write_todos", "todo"),
-    ("invoke_agent", "task"),
     ("activate_skill", "skill"),
     ("ask_user", "ask_user_question"),
 ];
@@ -735,9 +786,30 @@ pub(crate) fn vibe_tool(name: &str) -> Option<&'static str> {
         .map(|(_, vibe)| *vibe)
 }
 
+/// The Gemini CLI names of the search tools Vibe has no tool for.
+const VIBE_RETIRED_SEARCH: &[&str] = &["glob", "grep_search", "search_file_content"];
+
+/// The tools of `tools` (as written) that Vibe cannot grant: those asking for
+/// search, then those asking for subagents (see [`VIBE_TOOLS`]).
+pub(crate) fn vibe_ungranted_tools(tools: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut search = Vec::new();
+    let mut subagents = Vec::new();
+    for tool in tools {
+        match gemini_tools(std::slice::from_ref(tool))
+            .first()
+            .map(String::as_str)
+        {
+            Some(name) if VIBE_RETIRED_SEARCH.contains(&name) => search.push(tool.clone()),
+            Some("invoke_agent") => subagents.push(tool.clone()),
+            _ => {}
+        }
+    }
+    (search, subagents)
+}
+
 /// Translate a tool list into Vibe's built-in tool names; a restricted list
 /// in which nothing translates becomes read-only access, never every tool.
-fn vibe_tools(tools: &[String]) -> Vec<String> {
+pub(crate) fn vibe_tools(tools: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for gemini in gemini_tools(tools) {
         if let Some((_, vibe)) = VIBE_TOOLS.iter().find(|(g, _)| *g == gemini) {
@@ -1016,49 +1088,54 @@ pub fn generate_claude_agents_in(
 
     for agent in agents {
         let filename = format!("{}.md", sanitize_name(&agent.name));
-        let mut fields = BTreeMap::new();
-        fields.insert(
-            "name".to_string(),
-            serde_norway::Value::String(sanitize_name(&agent.name)),
-        );
-        fields.insert(
-            "description".to_string(),
-            serde_norway::Value::String(description_or_name(&agent.description, &agent.name)),
-        );
-        if let Some(model) = claude_model(agent.model.as_deref()) {
-            fields.insert(
-                "model".to_string(),
-                serde_norway::Value::String(model.to_string()),
-            );
-        }
-        // Names from other hosts are translated; a list in which nothing
-        // resolves would make Claude Code refuse to launch the subagent, so an
-        // untranslatable list becomes read-only access (never every tool).
-        let tools = claude_tools(&agent.tools);
-        if !tools.is_empty() {
-            fields.insert(
-                "tools".to_string(),
-                serde_norway::Value::String(tools.join(", ")),
-            );
-        }
-        if let Some(color) = &agent.color {
-            fields.insert(
-                "color".to_string(),
-                serde_norway::Value::String(color.clone()),
-            );
-        }
-        if let Some(permission_mode) = &agent.permission_mode {
-            fields.insert(
-                "permissionMode".to_string(),
-                serde_norway::Value::String(permission_mode.clone()),
-            );
-        }
-
+        let fields = claude_agent_fields(agent);
         let content = frontmatter::serialize(&fields, &format!("{}\n", agent.content))?;
         files.push((agents_dir.join(filename), content));
     }
 
     Ok(files)
+}
+
+/// The frontmatter fields of a Claude Code subagent file.
+fn claude_agent_fields(agent: &NormalizedAgent) -> frontmatter::Fields {
+    let mut fields = BTreeMap::new();
+    fields.insert(
+        "name".to_string(),
+        serde_norway::Value::String(sanitize_name(&agent.name)),
+    );
+    fields.insert(
+        "description".to_string(),
+        serde_norway::Value::String(description_or_name(&agent.description, &agent.name)),
+    );
+    if let Some(model) = claude_model(agent.model.as_deref()) {
+        fields.insert(
+            "model".to_string(),
+            serde_norway::Value::String(model.to_string()),
+        );
+    }
+    // Names from other hosts are translated; a list in which nothing
+    // resolves would make Claude Code refuse to launch the subagent, so an
+    // untranslatable list becomes read-only access (never every tool).
+    let tools = claude_tools(&agent.tools);
+    if !tools.is_empty() {
+        fields.insert(
+            "tools".to_string(),
+            serde_norway::Value::String(tools.join(", ")),
+        );
+    }
+    if let Some(color) = &agent.color {
+        fields.insert(
+            "color".to_string(),
+            serde_norway::Value::String(color.clone()),
+        );
+    }
+    if let Some(permission_mode) = &agent.permission_mode {
+        fields.insert(
+            "permissionMode".to_string(),
+            serde_norway::Value::String(permission_mode.clone()),
+        );
+    }
+    fields
 }
 
 /// Generate Grok Build agent files in `.cursor/agents/<name>.md`.
@@ -1657,6 +1734,43 @@ pub(crate) fn gemini_model(model: Option<&str>) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Vibe 3.2.3 retired `grep` and `task` (`RETIRED_TOOL_NAMES`: "a tool
+    /// filter naming one matches nothing"), so neither is ever written; a
+    /// restricted list left with nothing still gets read-only access.
+    #[test]
+    fn test_vibe_tools_leave_out_grep_and_task() {
+        let tools = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            vibe_tools(&tools(&["Read", "Grep", "Glob", "Task", "Bash"])),
+            vec!["read_file", "bash"]
+        );
+        assert_eq!(vibe_tools(&tools(&["Grep", "Glob"])), vec!["read_file"]);
+        assert_eq!(vibe_tools(&tools(&["invoke_agent"])), vec!["read_file"]);
+        assert_eq!(vibe_tool("Grep"), None);
+        assert_eq!(vibe_tool("Task"), None);
+        assert_eq!(
+            vibe_ungranted_tools(&tools(&["Read", "Grep", "Glob", "Task"])),
+            (
+                vec!["Grep".to_string(), "Glob".to_string()],
+                vec!["Task".to_string()]
+            )
+        );
+        let files = generate_vibe_agents(
+            Path::new("/tmp/test"),
+            &[NormalizedAgent {
+                name: "reviewer".into(),
+                tools: tools(&["Read", "Grep", "Glob"]),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+        assert!(
+            files[0].1.contains("enabled_tools = [\"read_file\"]"),
+            "{}",
+            files[0].1
+        );
+    }
 
     #[test]
     fn test_tool_list_all_forms() {

@@ -2,7 +2,7 @@
 //! (see [`NormalizedPlugin`]).
 //!
 //! A tool that loads a bundle committed in the project (Claude Code, Mistral
-//! Vibe, Antigravity CLI) gets one per plugin in its own format, described by
+//! Vibe, Antigravity CLI, Codex) gets one per plugin in its own format, described by
 //! a [`PluginShape`]; any other tool gets the plugin's content as its own
 //! rules, skills, agents and MCP servers ([`flatten`]).
 
@@ -47,7 +47,8 @@ pub enum BundleFormat {
     /// `mcp_config.json` (https://antigravity.google/docs/build-plugins/).
     Antigravity,
     /// Codex: Agent Plugins 1.0 `plugin.json` (`.codex-plugin/plugin.json`
-    /// read too), `skills/`, `mcp.json`; no subagents nor rules
+    /// read too), `skills/`, `mcp.json`, `hooks/hooks.json` declared by the
+    /// manifest's `com.openai` extension; no subagents nor rules
     /// (https://developers.openai.com/plugins/build/plugins).
     Codex,
 }
@@ -121,15 +122,6 @@ impl PluginShape {
     /// Whether a bundle holds the plugin's subagents; Codex's does not, so
     /// Codex gets them as its own agents.
     pub fn holds_agents(&self) -> bool {
-        self.format != BundleFormat::Codex
-    }
-
-    /// Whether a bundle holds the plugin's hooks; Codex's does not: Codex
-    /// loads no hooks from a plugin with an Agent Plugins manifest (a root
-    /// `plugin.json`, the one conforme writes: `if loaded_manifest.format ==
-    /// PluginManifestFormat::AgentPlugin { (Vec::new(), Vec::new()) }`,
-    /// `codex-rs/core-plugins/src/loader.rs`, Codex CLI 0.167.2).
-    pub fn holds_hooks(&self) -> bool {
         self.format != BundleFormat::Codex
     }
 
@@ -229,7 +221,6 @@ pub fn flatten_for(
     }
     let holds_rules = shape.holds_rules();
     let holds_agents = shape.holds_agents();
-    let holds_hooks = shape.holds_hooks();
     let unheld = NormalizedConfig {
         plugins: config
             .plugins
@@ -252,11 +243,8 @@ pub fn flatten_for(
                     p.agents.clone()
                 },
                 mcp_servers: Vec::new(),
-                hooks: if holds_hooks {
-                    Vec::new()
-                } else {
-                    p.hooks.clone()
-                },
+                // Every bundle format holds hooks.
+                hooks: Vec::new(),
                 files: BTreeMap::new(),
                 ..p.clone()
             })
@@ -297,9 +285,6 @@ pub fn flatten_for(
             }
             if !holds_agents {
                 held.agents.clear();
-            }
-            if !holds_hooks {
-                held.hooks.clear();
             }
             held
         })
@@ -415,6 +400,16 @@ fn manifest(plugin: &NormalizedPlugin, shape: &PluginShape) -> Result<String> {
         // `.codex/config.toml`, written by the Codex adapter.
         BundleFormat::Codex => {
             manifest.insert("$schema".into(), Value::String(AGENT_PLUGINS_SCHEMA.into()));
+            // "A root manifest must opt in to hooks through its own OpenAI
+            // extension": `extensions."com.openai"` is read as a legacy
+            // manifest, whose `hooks` is a `./` path from the plugin root
+            // (`agent_plugin_manifest.rs`, `manifest.rs`, rust-v0.177.4).
+            if codex_bundle_hooks(plugin).is_some() {
+                manifest.insert(
+                    "extensions".into(),
+                    serde_json::json!({ CODEX_EXTENSION: { "hooks": CODEX_HOOKS_DECLARED } }),
+                );
+            }
         }
         BundleFormat::Claude => {
             if plugin.disabled {
@@ -442,6 +437,22 @@ fn manifest(plugin: &NormalizedPlugin, shape: &PluginShape) -> Result<String> {
         }
     }
     json_file(&Value::Object(manifest))
+}
+
+/// The namespace of Codex's own block in an Agent Plugins manifest's
+/// `extensions` (`CODEX_AGENT_PLUGIN_EXTENSION_NAMESPACE`,
+/// `codex-rs/core-plugins/src/agent_plugin_manifest.rs`, rust-v0.177.4).
+const CODEX_EXTENSION: &str = "com.openai";
+
+/// Where a Codex bundle conforme writes keeps its hooks, as the manifest
+/// declares it, and relative to the bundle folder.
+const CODEX_HOOKS_DECLARED: &str = "./hooks/hooks.json";
+const CODEX_HOOKS_FILE: &str = "hooks/hooks.json";
+
+/// The `hooks` object of `plugin`'s Codex bundle, when one of its hooks is
+/// on an event Codex has ([`crate::hooks::codex_plugin_json`]).
+fn codex_bundle_hooks(plugin: &NormalizedPlugin) -> Option<serde_json::Value> {
+    crate::hooks::codex_plugin_json(&plugin.hooks, &format!("plugin {}", plugin.name)).0
 }
 
 /// A `{"mcpServers": {...}}` file, with `$schema` first when given.
@@ -689,6 +700,14 @@ pub fn generate_plugins(
                         )?,
                     ));
                 }
+                // A hooks file in Claude Code's shape (`HooksFile`), declared
+                // by the manifest's OpenAI extension (see [`manifest`]).
+                if let Some(hooks) = codex_bundle_hooks(plugin) {
+                    files.push((
+                        join_rel(&bundle, CODEX_HOOKS_FILE),
+                        json_file(&serde_json::json!({ "hooks": hooks }))?,
+                    ));
+                }
             }
         }
         for (rel, content) in &plugin.files {
@@ -759,10 +778,67 @@ pub fn bundle_warnings(
                      do not reliably block tool calls (Antigravity 1.5.25+)",
                 ));
             }
-            BundleFormat::Claude | BundleFormat::Codex => {}
+            BundleFormat::Codex => warnings.extend(
+                crate::hooks::codex_plugin_json(&plugin.hooks, &format!("plugin {}", plugin.name))
+                    .1,
+            ),
+            BundleFormat::Claude => {}
         }
     }
     warnings
+}
+
+/// A path a Codex manifest declares (`./` and inside the plugin root, as
+/// `resolve_manifest_path` in `codex-rs/core-plugins/src/manifest.rs`
+/// requires), as a path under `bundle`.
+fn codex_declared_path(bundle: &Path, declared: &str) -> Option<PathBuf> {
+    let rel = declared.strip_prefix("./")?;
+    let inside = !rel.is_empty()
+        && !rel.starts_with('/')
+        && !rel.split(['/', '\\']).any(|part| part == "..");
+    inside.then(|| join_rel(bundle, rel))
+}
+
+/// The hooks a Codex bundle declares, the way `load_plugin_hooks`
+/// (`codex-rs/core-plugins/src/loader.rs`, rust-v0.177.4) finds them: the
+/// hook files it names and its inline hooks objects. A root `plugin.json`
+/// declares them only in its `extensions."com.openai".hooks`; a legacy
+/// `.codex-plugin/plugin.json` in its `hooks`, and "Only legacy plugins
+/// discover `hooks/hooks.json` without an explicit declaration". A
+/// declaration is a path, a list of paths, an object or a list of objects.
+fn codex_hook_declarations(bundle: &Path) -> (Vec<PathBuf>, Vec<serde_json::Value>) {
+    use serde_json::Value;
+    let manifest = |rel: &str| {
+        crate::config::read_text(&join_rel(bundle, rel))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+    };
+    let (declared, legacy) = if bundle.join("plugin.json").is_file() {
+        let declared = manifest("plugin.json").and_then(|m| {
+            m.get("extensions")
+                .and_then(|e| e.get(CODEX_EXTENSION))
+                .and_then(|e| e.get("hooks"))
+                .cloned()
+        });
+        (declared, false)
+    } else {
+        let declared = manifest(".codex-plugin/plugin.json").and_then(|m| m.get("hooks").cloned());
+        (declared, true)
+    };
+    let mut files = Vec::new();
+    let mut inline = Vec::new();
+    let mut entry = |value: &Value| match value {
+        Value::String(path) => files.extend(codex_declared_path(bundle, path)),
+        Value::Object(_) => inline.push(value.clone()),
+        _ => {}
+    };
+    match &declared {
+        Some(Value::Array(items)) => items.iter().for_each(&mut entry),
+        Some(value) => entry(value),
+        None if legacy => files.push(join_rel(bundle, CODEX_HOOKS_FILE)),
+        None => {}
+    }
+    (files, inline)
 }
 
 /// The hooks of a bundle, in its format; a hooks file that does not parse is
@@ -793,7 +869,38 @@ fn read_bundle_hooks(bundle: &Path, format: BundleFormat) -> Vec<crate::config::
                 ..h
             })
             .collect(),
-        BundleFormat::Codex => Vec::new(),
+        BundleFormat::Codex => {
+            // Every declared hooks object read as one, so each hook gets its
+            // own generated name.
+            let (files, inline) = codex_hook_declarations(bundle);
+            let mut events = serde_json::Map::new();
+            let documents = files
+                .iter()
+                .filter_map(|path| {
+                    crate::config::read_text(path)
+                        .ok()
+                        .and_then(|text| crate::json_settings::parse_jsonc(&text).ok())
+                })
+                .chain(inline);
+            for doc in documents {
+                let Some(hooks) = doc.get("hooks").and_then(serde_json::Value::as_object) else {
+                    continue;
+                };
+                for (event, groups) in hooks {
+                    let Some(groups) = groups.as_array() else {
+                        continue;
+                    };
+                    if let Some(all) = events
+                        .entry(event.clone())
+                        .or_insert_with(|| serde_json::json!([]))
+                        .as_array_mut()
+                    {
+                        all.extend(groups.iter().cloned());
+                    }
+                }
+            }
+            crate::hooks::read_claude(&serde_json::Value::Object(events))
+        }
     }
 }
 
@@ -944,11 +1051,14 @@ pub fn read_plugins(
             );
         }
         plugin.hooks = read_bundle_hooks(&bundle, shape.format);
-        let components: Vec<PathBuf> = shape
+        let mut components: Vec<PathBuf> = shape
             .component_paths()
             .iter()
             .map(|c| join_rel(&bundle, c))
             .collect();
+        if shape.format == BundleFormat::Codex {
+            components.extend(codex_hook_declarations(&bundle).0);
+        }
         for path in files_under(&bundle)? {
             let is_component = components.iter().any(|c| path.starts_with(c));
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -1112,7 +1222,7 @@ pub fn flatten(config: &NormalizedConfig) -> Result<(NormalizedConfig, Vec<Strin
             let names: Vec<&str> = plugin.hooks.iter().map(|h| h.name.as_str()).collect();
             warnings.push(format!(
                 "plugin {}: its hooks ({}) run only in tools that hold plugin bundles with hooks \
-                 (Claude Code, Mistral Vibe, Antigravity CLI)",
+                 (Claude Code, Mistral Vibe, Antigravity CLI, Codex)",
                 plugin.name,
                 names.join(", ")
             ));
@@ -1491,5 +1601,186 @@ mod tests {
             ..Default::default()
         };
         assert!(flatten(&config).is_err());
+    }
+
+    fn hook(event: &str, matcher: Option<&str>, command: &str) -> crate::config::NormalizedHook {
+        crate::config::NormalizedHook {
+            name: String::new(),
+            event: event.to_string(),
+            matcher: matcher.map(str::to_string),
+            command: command.to_string(),
+            timeout: Some(10),
+        }
+    }
+
+    fn write_all(files: Vec<(PathBuf, String)>) {
+        for (path, content) in files {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+    }
+
+    /// A Codex bundle holds the plugin's hooks (Codex 0.175.0: "Agent Plugins
+    /// can now declare hooks in `plugin.json`"): `hooks/hooks.json` in
+    /// Claude Code's shape, declared by the root manifest's own OpenAI
+    /// extension, since "A root manifest must opt in to hooks through its own
+    /// OpenAI extension" (`agent_plugin_manifest.rs`, rust-v0.177.4). An
+    /// event Codex lacks is left out with a warning.
+    #[test]
+    fn test_codex_bundle_declares_its_hooks_in_the_openai_extension() {
+        let mut kit = plugin("kit");
+        kit.description = "Kit".to_string();
+        kit.hooks = vec![
+            hook(
+                "PreToolUse",
+                Some("Bash"),
+                "${CLAUDE_PLUGIN_ROOT}/guard.sh --data ${CLAUDE_PLUGIN_DATA}",
+            ),
+            crate::config::NormalizedHook {
+                name: "ping".to_string(),
+                ..hook("Notification", None, "./ping.sh")
+            },
+        ];
+        let config = NormalizedConfig {
+            plugins: vec![kit.clone()],
+            ..Default::default()
+        };
+        let (held, _) = flatten_for(&config, Some(&CODEX_PLUGINS)).unwrap();
+        assert_eq!(held.plugins[0].hooks, kit.hooks, "the bundle keeps them");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let files = generate_plugins(tmp.path(), &held.plugins, &CODEX_PLUGINS).unwrap();
+        write_all(files);
+        let bundle = tmp.path().join(".codex/plugins/kit");
+        let manifest: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(bundle.join("plugin.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            manifest["extensions"],
+            serde_json::json!({ "com.openai": { "hooks": "./hooks/hooks.json" } })
+        );
+        let hooks: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(bundle.join("hooks/hooks.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            hooks,
+            serde_json::json!({ "hooks": { "PreToolUse": [{
+                "matcher": "Bash",
+                "hooks": [{
+                    "type": "command",
+                    "command": "${PLUGIN_ROOT}/guard.sh --data ${PLUGIN_DATA}",
+                    "timeout": 10
+                }]
+            }] } })
+        );
+        assert_eq!(
+            bundle_warnings(tmp.path(), &config, &CODEX_PLUGINS),
+            vec!["plugin kit: hook ping is not written: Codex has no Notification event"]
+        );
+
+        let read = read_plugins(tmp.path(), &CODEX_PLUGINS, &|_| None).unwrap();
+        assert_eq!(read[0].hooks.len(), 1, "{:?}", read[0].hooks);
+        assert_eq!(read[0].hooks[0].event, "PreToolUse");
+        assert_eq!(read[0].hooks[0].matcher.as_deref(), Some("Bash"));
+        assert_eq!(read[0].hooks[0].timeout, Some(10));
+        assert_eq!(
+            crate::hooks::claude_root(&read[0].hooks[0].command),
+            "${CLAUDE_PLUGIN_ROOT}/guard.sh --data ${CLAUDE_PLUGIN_DATA}"
+        );
+        assert!(read[0].files.is_empty(), "{:?}", read[0].files);
+
+        // A plugin without hooks gets no extension.
+        let tmp = tempfile::tempdir().unwrap();
+        let files = generate_plugins(tmp.path(), &[plugin("bare")], &CODEX_PLUGINS).unwrap();
+        assert!(files
+            .iter()
+            .all(|(path, content)| !path.ends_with("hooks/hooks.json")
+                && !content.contains("com.openai")));
+    }
+
+    /// Codex reads a plugin's hooks the way its loader finds them: a root
+    /// manifest's `extensions."com.openai".hooks` as a `./` path, a list of
+    /// paths or inline objects; a legacy `.codex-plugin/plugin.json` its own
+    /// `hooks`, else `hooks/hooks.json`; an undeclared file is no hook of a
+    /// root manifest (`load_plugin_hooks`, `loader.rs`, rust-v0.177.4).
+    #[test]
+    fn test_codex_bundle_hook_declarations_read_back() {
+        let group = |command: &str| serde_json::json!({ "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": command }] }] } });
+        type Case<'a> = (&'a str, Vec<(&'a str, String)>, Vec<&'a str>);
+        let cases: Vec<Case> = vec![
+            (
+                "path list",
+                vec![
+                    (
+                        "plugin.json",
+                        serde_json::json!({ "$schema": AGENT_PLUGINS_SCHEMA, "name": "kit",
+                            "extensions": { "com.openai": { "hooks": ["./a.json", "./b.json"] } } })
+                        .to_string(),
+                    ),
+                    ("a.json", group("./a.sh").to_string()),
+                    ("b.json", group("./b.sh").to_string()),
+                ],
+                vec!["./a.sh", "./b.sh"],
+            ),
+            (
+                "inline",
+                vec![(
+                    "plugin.json",
+                    serde_json::json!({ "$schema": AGENT_PLUGINS_SCHEMA, "name": "kit",
+                        "extensions": { "com.openai": { "hooks": group("./c.sh") } } })
+                    .to_string(),
+                )],
+                vec!["./c.sh"],
+            ),
+            (
+                "undeclared",
+                vec![
+                    (
+                        "plugin.json",
+                        serde_json::json!({ "$schema": AGENT_PLUGINS_SCHEMA, "name": "kit" })
+                            .to_string(),
+                    ),
+                    ("hooks/hooks.json", group("./d.sh").to_string()),
+                ],
+                vec![],
+            ),
+            (
+                "escaping path",
+                vec![(
+                    "plugin.json",
+                    serde_json::json!({ "$schema": AGENT_PLUGINS_SCHEMA, "name": "kit",
+                        "extensions": { "com.openai": { "hooks": "./../x.json" } } })
+                    .to_string(),
+                )],
+                vec![],
+            ),
+            (
+                "legacy default",
+                vec![
+                    (
+                        ".codex-plugin/plugin.json",
+                        r#"{"name": "kit"}"#.to_string(),
+                    ),
+                    ("hooks/hooks.json", group("./e.sh").to_string()),
+                ],
+                vec!["./e.sh"],
+            ),
+        ];
+        for (case, files, commands) in cases {
+            let tmp = tempfile::tempdir().unwrap();
+            let bundle = tmp.path().join(".codex/plugins/kit");
+            write_all(
+                files
+                    .into_iter()
+                    .map(|(rel, content)| (join_rel(&bundle, rel), content))
+                    .collect(),
+            );
+            let read = read_plugins(tmp.path(), &CODEX_PLUGINS, &|_| None).unwrap();
+            let got: Vec<&str> = read[0].hooks.iter().map(|h| h.command.as_str()).collect();
+            assert_eq!(got, commands, "{case}");
+            let names: HashSet<&str> = read[0].hooks.iter().map(|h| h.name.as_str()).collect();
+            assert_eq!(names.len(), commands.len(), "{case}: distinct names");
+        }
     }
 }

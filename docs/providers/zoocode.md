@@ -2,7 +2,7 @@
 
 > VS Code AI extension, the community fork of Roo Code. Source: `--from zoocode`
 
-**Last verified online:** 2026-12-07, against Zoo Code 3.100.0 (https://github.com/Zoo-Code-Org/Zoo-Code/releases)
+**Last verified online:** 2026-12-13, against Zoo Code 3.102.0 (https://github.com/Zoo-Code-Org/Zoo-Code/releases)
 
 Roo Code was shut down on 2026-05-15 (its repository, `RooCodeInc/Roo-Code`, is
 archived; the docs homepage points users to Zoo Code). Zoo Code continues the
@@ -24,7 +24,7 @@ under the `zoocode` id. The former `roocode` id no longer exists.
 - Source: https://github.com/Zoo-Code-Org/Zoo-Code
 - Roo Code shutdown notice: https://roocodeinc.github.io/Roo-Code/
 - Settings management (`roo-cline.useAgentRules`): https://docs.zoocode.dev/features/settings-management
-- Skill tool (lookup order: `.roo/skills-{mode}`, `.roo/skills`, `.agents/skills`): https://docs.zoocode.dev/advanced-usage/available-tools/skill
+- Skill tool (lookup order: `.roo/skills-{mode}`, `.roo/skills`, `.agents/skills-{mode}`, `.agents/skills`): https://docs.zoocode.dev/advanced-usage/available-tools/skill
 
 ## Config files
 
@@ -58,7 +58,7 @@ Mode-specific rules go in `.roo/rules-{modeSlug}/` directories (e.g., `.roo/rule
 
 - Plain markdown only -- no YAML frontmatter in rules
 - `.roo/rules/` is read **recursively** and files are sorted by base name only (case-insensitive), which is what makes the `00-`/`01-` prefixes meaningful; conforme reads nested rules the same way. Zoo reads every file there except cache and temporary ones (`.bak`, `.log`, `.lock`, `.swp`, `.tmp`, `.DS_Store`, …), so `.txt` and other extensions are rules too; conforme reads back only `.md` (known gap); orphan cleanup and `migrate --source zoocode` leave `.txt` rules in place
-- Mode-specific *rules* are controlled via directory placement (`.roo/rules-{modeSlug}/`), not a frontmatter field; mode-specific skills live in `.roo/skills-{modeSlug}/`, which conforme does not generate
+- Mode-specific *rules* are controlled via directory placement (`.roo/rules-{modeSlug}/`), not a frontmatter field; mode-specific skills live in `.roo/skills-{modeSlug}/` and also in "Project .agents mode-specific (e.g., `.agents/skills-code/`)" (https://docs.zoocode.dev/advanced-usage/available-tools/skill); conforme writes no mode-specific skills
 - Skills are discovered from project `.roo/skills/` and `.agents/skills/`, plus the global `~/.roo/skills/` and `~/.agents/skills/`
 - Custom "modes" are distinct from agents/subagents, but they ARE file-based: a project-level `.roomodes` (YAML or JSON) file at the workspace root (plus a global `custom_modes.yaml`)
 - MCP: conforme emits `type: "streamable-http"` for HTTP servers (via `build_zoocode_servers_object`); stdio servers use `command`/`args`/`env`

@@ -2,7 +2,7 @@
 
 > Google's AI CLI tool. Source: `--from gemini`
 
-**Last verified online:** 2026-12-07, against Gemini CLI v0.72.1 (https://github.com/google-gemini/gemini-cli/releases)
+**Last verified online:** 2026-12-13, against Gemini CLI v0.73.0 (https://github.com/google-gemini/gemini-cli/releases)
 
 Since 2026-06-18 Gemini CLI serves Gemini Code Assist Standard or Enterprise licences "plus legacy paid API / Vertex keys" (https://github.com/google-gemini/gemini-cli/blob/main/README.md); Google AI Pro, Ultra and free users moved to **Antigravity CLI** (https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli). Antigravity reads the same `GEMINI.md` and `AGENTS.md`, but its project skills live in `.agents/skills/` and its MCP servers in `.agents/mcp_config.json` (remote key `serverUrl`, not `url`/`httpUrl`) (https://antigravity.google/docs/cli/gcli-migration). conforme has an Antigravity target, see [antigravity.md](antigravity.md): it writes `.agents/rules/`, `.agents/skills/`, `.agents/agents/` and `.agents/mcp_config.json`
 
@@ -57,7 +57,7 @@ No activation modes. Single GEMINI.md file, all content always-on.
 
 ## Notes
 
-- **Skills frontmatter: `name` and `description`** -- the only keys Gemini's loader reads. For a manual skill conforme also writes `disable-model-invocation` and `metadata` (shared with the other tools reading the same skill); Gemini ignores them, and has no manual-only mechanism
+- **Skills frontmatter: `name` and `description`** -- the only keys Gemini's loader reads. For a manual skill conforme also writes `disable-model-invocation` and `metadata` (shared with the other tools reading the same skill); Gemini ignores them, and has no manual-only mechanism: its loader reads only `name` and `description` ([`skillLoader.ts:44-51` at v0.73.0](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/skills/skillLoader.ts#L44-L51)), so `gemini skills list` shows a manual skill as `[Enabled]` and sync warns for each manual skill that it may be invoked automatically
 - **MCP format differs from standard:**
   - No `type` field (neither `stdio` nor `http`)
   - HTTP servers use `httpUrl` (not `url`)
@@ -90,5 +90,7 @@ No activation modes. Single GEMINI.md file, all content always-on.
 - Verified 2026-11-04 with Gemini CLI 0.66.0 (`gemini mcp list`, `gemini skills list`, trusted folder): both servers with their transport, every skill (the "Skill conflict detected" lines for the `.agents/skills` copies, as noted above), and a witness agent with an unknown tool rejected
 
 ## Live check
+
+2026-12-13: Gemini CLI 0.73.0 `mcp list` and `skills list` found the generated servers and skills; a witness agent with an unknown tool was reported as "Agent loading error"; the manual skill is shown `[Enabled]` (see the manual-skill warning).
 
 2026-12-07: Gemini CLI 0.72.1 `skills list` and `mcp list` found the two generated skills and both transports. Identically named copies in `.agents/skills` shadowed `.gemini/skills`; dummy loopback/stdio endpoints were intentionally disconnected. An invalid agent tool name in a separate fixture produced an agent loading error, confirming that validation was exercised.

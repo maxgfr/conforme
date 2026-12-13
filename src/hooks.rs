@@ -144,9 +144,15 @@ pub fn read_claude(hooks: &Value) -> Vec<NormalizedHook> {
 
 /// A Claude Code `hooks` object for `hooks`, one matcher group per hook.
 pub fn claude_json(hooks: &[NormalizedHook]) -> Value {
+    matcher_groups(hooks, claude_root)
+}
+
+/// A `hooks` object in Claude Code's shape, one matcher group per hook, each
+/// command's plugin root spelled by `root`.
+fn matcher_groups(hooks: &[NormalizedHook], root: fn(&str) -> String) -> Value {
     let mut events: Map<String, Value> = Map::new();
     for hook in hooks {
-        let mut handler = json!({ "type": "command", "command": claude_root(&hook.command) });
+        let mut handler = json!({ "type": "command", "command": root(&hook.command) });
         if let Some(timeout) = hook.timeout {
             handler["timeout"] = json!(timeout);
         }
@@ -190,6 +196,17 @@ const CODEX_EVENTS: &[&str] = &[
 pub fn codex_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>, Vec<String>) {
     let (kept, warnings) = on_events(hooks, CODEX_EVENTS, owner, "Codex");
     let json = (!kept.is_empty()).then(|| claude_json(&kept));
+    (json, warnings)
+}
+
+/// A Codex plugin bundle's `hooks` object: [`codex_json`], with the plugin
+/// root spelled `${PLUGIN_ROOT}` / `${PLUGIN_DATA}`. Codex sets those for a
+/// plugin hook, and `CLAUDE_PLUGIN_ROOT` / `CLAUDE_PLUGIN_DATA` only "For
+/// OOTB compat with existing plugins" (`codex-rs/hooks/src/engine/discovery.rs`,
+/// rust-v0.177.4); [`read_claude`] reads either back as `${PLUGIN_ROOT}`.
+pub fn codex_plugin_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>, Vec<String>) {
+    let (kept, warnings) = on_events(hooks, CODEX_EVENTS, owner, "Codex");
+    let json = (!kept.is_empty()).then(|| matcher_groups(&kept, normalize_root));
     (json, warnings)
 }
 
@@ -387,6 +404,11 @@ fn vibe_match(matcher: &str) -> Option<String> {
     })
 }
 
+/// Tool names Vibe retired (`RETIRED_TOOL_NAMES`, Vibe 3.2.3), which conforme
+/// no longer writes but still reads back from a `match`: hand-written, or
+/// from an older conforme.
+const VIBE_RETIRED_TOOLS: &[(&str, &str)] = &[("grep", "Grep"), ("task", "Task")];
+
 /// A Vibe `match` read back as a Claude Code matcher.
 fn claude_matcher(vibe: &str) -> String {
     let names: Vec<&str> = match vibe
@@ -402,6 +424,12 @@ fn claude_matcher(vibe: &str) -> String {
             CLAUDE_TOOLS
                 .iter()
                 .find(|claude| crate::skills::vibe_tool(claude) == Some(vibe_name))
+                .or_else(|| {
+                    VIBE_RETIRED_TOOLS
+                        .iter()
+                        .find(|(vibe, _)| vibe == vibe_name)
+                        .map(|(_, claude)| claude)
+                })
                 .map_or_else(|| vibe_name.to_string(), |claude| claude.to_string())
         })
         .collect::<Vec<_>>()
@@ -863,6 +891,29 @@ mod tests {
         let read = read_vibe(vibe).unwrap();
         assert_eq!(read[0].event, "SessionStart");
         assert_eq!(read[0].matcher.as_deref(), Some("resume"));
+    }
+
+    /// Vibe has no `grep` nor `task` tool (`RETIRED_TOOL_NAMES`, Vibe 3.2.3):
+    /// a hook on Grep, Glob or Task is left out with a warning, while a
+    /// `match` naming them, hand-written or from an older conforme, still
+    /// reads back.
+    #[test]
+    fn test_vibe_hooks_on_retired_tools_are_left_out() {
+        assert_eq!(vibe_match("Grep"), None);
+        assert_eq!(vibe_match("Edit|Glob"), None);
+        assert_eq!(vibe_match("Task"), None);
+        let grep_hook = NormalizedHook {
+            name: "g".to_string(),
+            ..hook("PreToolUse", Some("Grep|Glob"), "./g.sh")
+        };
+        let (toml, warnings) = vibe_toml(&[grep_hook], "project");
+        assert_eq!(toml, None);
+        assert_eq!(
+            warnings,
+            vec!["project: hook g is not written: Vibe has no tool matching Grep|Glob"]
+        );
+        assert_eq!(claude_matcher("grep"), "Grep");
+        assert_eq!(claude_matcher("re:^(task|bash)$"), "Task|Bash");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 > DeepSeek's open-source agent harness (`dsh`), in preview. Source: `--from deepseek`
 
-**Last verified online:** 2026-12-07, against DeepSeek Harness v0.2.3-alpha.4 (https://github.com/deepseek-ai/deepseek-harness/releases)
+**Last verified online:** 2026-12-13, against DeepSeek Harness v0.3.0-rc.1 (https://github.com/deepseek-ai/deepseek-harness/releases)
 
 ## Official docs
 
@@ -23,6 +23,7 @@
 - MCP subsystem (one client entry per server): https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/mcp.md
 - CLI help (`dsh --dump-config`): https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cli-help.md
 - Agent preset registry (presets are plugin rows): https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset-registry/README.md
+- Documentation index (the site has no `sitemap.xml`): https://deepseek-harness.github.io/deepseek-harness/llms.txt
 
 The v0.2.3-alpha.4 release (2026-12-05) adds experimental remote environments and session resumption; neither changes the project instruction/skill paths nor introduces a project file for portable MCP or subagents (https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.4).
 
@@ -107,6 +108,15 @@ A server can also be its own row ("Declaring a server as its own row": a
 one `servers` entry except `enabled`"), beside the manager row in the same
 composition. It is user- and profile-level too, so conforme still writes
 nothing for it.
+
+v0.3.0-rc.1 (2026-12-12) can "import MCP servers from Codex and Claude Code"
+(https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1),
+but only from user-level files: "The scan reads the user-level `config.toml` of
+Codex and the `.claude.json` of Claude Code", and a repository's `.mcp.json` and
+`.codex/config.toml` are left out ("The import has no project to take them
+from", https://github.com/deepseek-ai/deepseek-harness/blob/master/.agents/notes/implemented/feature/2026-11-28-connectors-mcp-server-import.md).
+The servers conforme syncs into those repository files do not reach it, and
+MCP stays not project-scoped.
 
 Hooks: DeepSeek Harness has no hooks file of its own. Two experimental bridges,
 `@deepseek-ai/dsh-hooks-claude-code` and `dsh-hooks-codex`, run the hooks of a

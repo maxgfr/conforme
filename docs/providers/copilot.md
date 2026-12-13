@@ -2,7 +2,7 @@
 
 > GitHub's AI coding assistant. Source: `--from copilot`
 
-**Last verified online:** 2026-12-07, against Copilot CLI 1.0.121 and VS Code 1.149.0 (https://github.com/github/copilot-cli/blob/main/changelog.md, https://code.visualstudio.com/updates)
+**Last verified online:** 2026-12-13, against Copilot CLI 1.0.125 and VS Code 1.150.0 (https://github.com/github/copilot-cli/blob/main/changelog.md, https://code.visualstudio.com/updates)
 
 ## Official docs
 
@@ -73,6 +73,7 @@
 - `read()` round-trips instructions/rules plus skills (`.github/skills/*/SKILL.md`), subagents (`.github/agents/**/*.agent.md`), and MCP: workspace-root `.mcp.json` takes precedence over both `.github/mcp.json` and same-name legacy VS Code entries. Without the root file, read `.vscode/mcp.json`, then entries unique to `.github/mcp.json`. A native root file is a source file shared with Claude Code and is never overwritten by a target when Copilot is the source.
 - `${VAR:-default}` loses its default in `${env:VAR}`: `sync` warns
 - `.github/mcp.json` (Copilot CLI): `env` "Supports `$VAR`, `${VAR}`, and `${VAR:-default}` expansion" (Copilot CLI command reference, https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference); conforme writes it in the Claude Code shape, which keeps the default
+- Both MCP files are merged, so per-server keys conforme does not own survive a sync (neither shape owns them, `ServerShape::owned_keys` in `src/mcp.rs`), among them Copilot CLI's `workspaceIndependent` (1.0.122: "Set `workspaceIndependent: true` in your MCP config to make tools from eligible local MCP servers available faster across workspaces.") and `oauthScopes` (1.0.124: "Set `oauthScopes` for remote MCP servers without specifying an `oauthClientId`.", https://github.com/github/copilot-cli/blob/main/changelog.md)
 - VS Code has no per-server disable key: "Disabled state is not stored in `.mcp.json` or `mcp-config.json`" (https://code.visualstudio.com/docs/agent-customization/migrate-customizations)
 - A custom agent named like one of Copilot CLI's built-in agents (`code-review`, `explore`, `general-purpose`, `research`, `rubber-duck`, `security-review`, `task`, https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference) is "no longer offered to the model as a second agent type, since delegating to that name always runs the built-in agent" (changelog 1.0.107). `sync` warns and still writes the file, which VS Code can use
 - Re-checked 2026-11-09 with Copilot CLI 1.0.107 (`copilot mcp list`, `copilot skill list`, `copilot instruction list`, `COPILOT_HOME` trusting the fixture, Claude's `.mcp.json` removed): both servers of `.github/mcp.json`, the project skills, and the generated instructions
@@ -117,5 +118,7 @@
 - Copilot also loads `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` (cloud agent and CLI: https://docs.github.com/en/copilot/reference/custom-instructions-support) and `.claude/rules/` (CLI 1.0.89; seen with `copilot instruction list`, Copilot CLI 1.0.105). In VS Code, the default Copilot harness reads "`.github/copilot-instructions.md` or `AGENTS.md`" and "`.github/instructions/**/*.instructions.md` or nested `AGENTS.md` files"; `CLAUDE.md` and `.claude/rules` are read by the Local harness only (https://code.visualstudio.com/docs/agents/reference/custom-instructions-reference). In either case, in a project that keeps those files (or syncs Claude Code / Gemini CLI too) the instructions can reach the model more than once
 
 ## Live check
+
+2026-12-13: Copilot CLI 1.0.125, root `.mcp.json` removed: `mcp list` showed `local-tool (local)` and `remote-api (http)` as workspace servers; `skill list` the four project skills; `instruction list` `.github/copilot-instructions.md`, `AGENTS.md`, `GEMINI.md`, `.github/instructions/typescript.instructions.md` and `.claude/rules/typescript.md`.
 
 2026-12-07: Copilot CLI 1.0.121 `skill list`, `instruction list`, and `mcp list` accepted the synced scratch project. With `.mcp.json` and `.github/mcp.json` each holding a unique server, only the native root entries were listed; no model call.

@@ -90,7 +90,7 @@ trait's `generate` / `warnings` flatten what a tool cannot hold
 marketplace (`## Marketplace: m` declares it), synced between Claude Code and
 Copilot `enabledPlugins` / `extraKnownMarketplaces` and Codex `[plugins]`
 (`src/marketplaces.rs`). A bundle's hooks are translated between Claude Code,
-Vibe and Antigravity (`src/hooks.rs`), its MCP servers' plugin root per tool
+Vibe, Antigravity and Codex (`src/hooks.rs`), its MCP servers' plugin root per tool
 (`plugins::bundle_mcp_servers`), and `migrate` writes bundles to an output
 that holds them; the project's own hooks (`## Hook:`,
 `.claude/settings.json` `hooks`, …) only with `hooks = true`, into Claude
@@ -251,7 +251,7 @@ never delete it wholesale and `gitignore install` never ignores it.
 
 `AiToolAdapter::warnings(project_root, config)` names what the tool will not
 load as written (Kilo: `${VAR}` it cannot resolve, a root `opencode.json` it
-refuses; OpenCode: SSE servers; Vibe: built-in and reserved agent names, `${VAR}`; Codex, Zed, Zoo: references kept literal); `sync` and
+refuses; OpenCode: SSE servers; Vibe: built-in and reserved agent names, `${VAR}`, search and subagent tools it has no tool for; Codex, Zed, Zoo: references kept literal; Gemini, Kiro, Zoo, Antigravity: manual-only skills; Claude Code: frontmatter over 64 KB); `sync` and
 `migrate` print them for every target.
 
 ### Sync algorithm

@@ -35,16 +35,16 @@ A bundle's hooks (`NormalizedHook`: event and matcher in Claude Code's
 vocabulary, command, timeout) are translated into each bundle format
 (`src/hooks.rs`):
 
-| | Claude Code | Mistral Vibe | Antigravity CLI |
-|---|---|---|---|
-| File | `hooks/hooks.json`, `{"hooks": {Event: [{matcher, hooks: [{type: "command", command, timeout}]}]}}` ([components](https://code.claude.com/docs/en/plugins/components.md)) | `ai.mistral.vibe/hooks.toml`, `[[hooks]]` `name`, `type`, `match`, `command`, `timeout` (the manifest gets the `ai.mistral.vibe` block) | `hooks.json`, `{"conforme": {"PreToolUse": [{matcher, hooks: [...]}], "SessionStart": [{type, command, timeout}]}}` ([hooks](https://antigravity.google/docs/hooks/)) |
-| Events | all | `PreToolUse` → `pre_tool`, `PostToolUse` → `post_tool`, `Stop` → `post_agent` (the mapping Vibe applies to a Claude Code plugin's hooks), `SessionStart` → `session_start`, `SessionEnd` → `session_end` (`HookType`, `vibe/core/hooks/models.py`, Vibe 3.2.0); a session hook with a matcher is left out (Vibe matches its own sources and reasons: `startup`, `resume`, `clear`, `fork`; `exit`, `clear`, `other`) | `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop` |
-| Matcher | as written | each tool name in Vibe's (`Bash` → `bash`, `Edit\|Write` → `re:^(edit\|write_file)$`) | each tool name in Antigravity's, as `agy plugin validate` names them (`Bash` → `run_command`, `Read` → `read_file`, …; the retired `view_file`, `write_to_file`, `replace_file_content` read back only) |
-| Plugin root | `${CLAUDE_PLUGIN_ROOT}` | `${PLUGIN_ROOT}` (set for plugin hooks) | `${PLUGIN_ROOT}` (set in hook environments since 1.5.3) |
-| Plugin root in MCP servers | `${CLAUDE_PLUGIN_ROOT}` | `${PLUGIN_ROOT}` in `args` and `env`, a command in the plugin root as `./<path>` (`_native.py`) | `${PLUGIN_ROOT}` in `args` and `env`, a command as `./<path>` (`agy plugin validate --strict` refuses `${CLAUDE_PLUGIN_ROOT}` and warns that `${PLUGIN_ROOT}` is not expanded in `command`) |
+| | Claude Code | Mistral Vibe | Antigravity CLI | Codex |
+|---|---|---|---|---|
+| File | `hooks/hooks.json`, `{"hooks": {Event: [{matcher, hooks: [{type: "command", command, timeout}]}]}}` ([components](https://code.claude.com/docs/en/plugins/components.md)) | `ai.mistral.vibe/hooks.toml`, `[[hooks]]` `name`, `type`, `match`, `command`, `timeout` (the manifest gets the `ai.mistral.vibe` block) | `hooks.json`, `{"conforme": {"PreToolUse": [{matcher, hooks: [...]}], "SessionStart": [{type, command, timeout}]}}` ([hooks](https://antigravity.google/docs/hooks/)) | `hooks/hooks.json`, Claude Code's shape, declared by the manifest's `"extensions": {"com.openai": {"hooks": "./hooks/hooks.json"}}` (Codex 0.175.0, [release](https://github.com/openai/codex/releases/tag/rust-v0.175.0)) |
+| Events | all | `PreToolUse` → `pre_tool`, `PostToolUse` → `post_tool`, `Stop` → `post_agent` (the mapping Vibe applies to a Claude Code plugin's hooks), `SessionStart` → `session_start`, `SessionEnd` → `session_end` (`HookType`, `vibe/core/hooks/models.py`, Vibe 3.2.0); a session hook with a matcher is left out (Vibe matches its own sources and reasons: `startup`, `resume`, `clear`, `fork`; `exit`, `clear`, `other`) | `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop` | those of `HookEventsToml` (`CODEX_EVENTS`), as for project hooks |
+| Matcher | as written | each tool name in Vibe's (`Bash` → `bash`, `Edit\|Write` → `re:^(edit\|write_file)$`) | each tool name in Antigravity's, as `agy plugin validate` names them (`Bash` → `run_command`, `Read` → `read_file`, …; the retired `view_file`, `write_to_file`, `replace_file_content` read back only) | as written |
+| Plugin root | `${CLAUDE_PLUGIN_ROOT}` | `${PLUGIN_ROOT}` (set for plugin hooks) | `${PLUGIN_ROOT}` (set in hook environments since 1.5.3) | `${PLUGIN_ROOT}` (Codex sets it, and `CLAUDE_PLUGIN_ROOT` "For OOTB compat", `codex-rs/hooks/src/engine/discovery.rs`) |
+| Plugin root in MCP servers | `${CLAUDE_PLUGIN_ROOT}` | `${PLUGIN_ROOT}` in `args` and `env`, a command in the plugin root as `./<path>` (`_native.py`) | `${PLUGIN_ROOT}` in `args` and `env`, a command as `./<path>` (`agy plugin validate --strict` refuses `${CLAUDE_PLUGIN_ROOT}` and warns that `${PLUGIN_ROOT}` is not expanded in `command`) | `${PLUGIN_ROOT}` in `args` and `env`, a command as `./<path>` |
 
 A hook on an event the format lacks, or whose matcher names a tool it has no
-equivalent for (`TodoWrite`, an `mcp__…` pattern), is left out with a warning.
+equivalent for (`TodoWrite`, an `mcp__…` pattern; `Grep`, `Glob` or `Task` in Vibe), is left out with a warning.
 A hook script receives each tool's own JSON on stdin and blocks its own way
 (Vibe: printing a `deny` decision, a non-zero exit being a warning unless
 `strict`; Antigravity: printing a `decision`), so Vibe and Antigravity warn
@@ -54,12 +54,15 @@ tool" (https://code.claude.com/docs/en/hooks). Antigravity runs a plugin's
 hook in the plugin root and asks for "relative paths (such as `node
 ./scripts/policy.mjs`) rather than `${PLUGIN_ROOT}`"
 (https://antigravity.google/docs/build-plugins/), so `${PLUGIN_ROOT}/` is
-written `./` there and read back as `${PLUGIN_ROOT}/`. Codex bundles hold no
-hooks: Codex loads none from a plugin with an Agent Plugins manifest, the root
-`plugin.json` conforme writes (`codex-rs/core-plugins/src/loader.rs`, Codex
-CLI 0.167.2, although its plugin docs show `extensions.com.openai.hooks` in
-that manifest); nor does any tool without bundles: `sync` names the hooks they
-do not get. The translated hooks pass `agy plugin validate --strict` and load
+written `./` there and read back as `${PLUGIN_ROOT}/`. Codex loads a
+plugin's hooks since 0.175.0 ("Agent Plugins can now declare hooks in
+`plugin.json` using the existing hook approval flow"), only those a root
+`plugin.json` declares in its own `com.openai` extension ("A root manifest
+must opt in to hooks through its own OpenAI extension",
+`codex-rs/core-plugins/src/agent_plugin_manifest.rs`, rust-v0.177.4); a
+declared path, list of paths or inline object is read back, and a legacy
+`.codex-plugin/plugin.json` bundle's `hooks/hooks.json`. No tool without
+bundles holds them: `sync` names the hooks they do not get. The translated hooks pass `agy plugin validate --strict` and load
 in Vibe 3.1.2's resolver.
 
 Each bundle conforme writes holds a `.conforme-plugin` marker, so it is kept in
@@ -101,7 +104,9 @@ project root, so it does not show it. conforme writes, per plugin:
   `${PLUGIN_ROOT}` / `${PLUGIN_DATA}` in `args` and `env`, a command in the
   plugin root as `./<path>`: Codex expands only those placeholders and takes
   "a bare executable name or a contained `./` path" as a command,
-  `codex-rs/codex-mcp/src/agent_plugin_config.rs`, main on 2026-12-02).
+  `codex-rs/codex-mcp/src/agent_plugin_config.rs`, main on 2026-12-02),
+  and the plugin's hooks in `hooks/hooks.json`, declared by the manifest's
+  `com.openai` extension (see Hooks in bundles above).
   Codex gives `.codex/plugins/` no other meaning (its cache is
   `$CODEX_HOME/plugins/cache/`). A Codex plugin holds no subagents nor rules,
   so Codex gets those as its own agents and through AGENTS.md;

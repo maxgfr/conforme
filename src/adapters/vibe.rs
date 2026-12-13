@@ -236,6 +236,27 @@ impl AiToolAdapter for VibeAdapter {
                 ));
             }
         }
+        let plugin_agents = config.plugins.iter().flat_map(|plugin| {
+            plugin
+                .agents
+                .iter()
+                .map(move |agent| (format!("plugin {}: ", plugin.name), agent))
+        });
+        let written = |agent: &&crate::config::NormalizedAgent| {
+            let name = crate::config::sanitize_name(&agent.name);
+            name != RESERVED_AGENT && !is_builtin_agent(&name)
+        };
+        for (owner, agent) in config
+            .agents
+            .iter()
+            .filter(written)
+            .map(|agent| (String::new(), agent))
+            .chain(plugin_agents)
+        {
+            if let Some(lost) = ungranted_tools_warning(agent) {
+                warnings.push(format!("{owner}{lost}"));
+            }
+        }
         for server in &config.mcp_servers {
             // A stdio server gets only the variables its `env` sets, verbatim;
             // only one header is read from a variable (`api_key_env`).
@@ -414,6 +435,37 @@ fn hooks_path(project_root: &Path) -> PathBuf {
     project_root.join(".vibe").join("hooks.toml")
 }
 
+/// What an agent's tools ask for that Vibe cannot grant: Vibe 3.2.3 has no
+/// `grep` nor `task` tool (`RETIRED_TOOL_NAMES`), so those tools are left out
+/// of its `enabled_tools` (see `skills::vibe_ungranted_tools`).
+fn ungranted_tools_warning(agent: &crate::config::NormalizedAgent) -> Option<String> {
+    let (search, subagents) = crate::skills::vibe_ungranted_tools(&agent.tools);
+    let reason = match (search.is_empty(), subagents.is_empty()) {
+        (true, true) => return None,
+        (false, true) => "Vibe has no grep tool (it searches through bash)",
+        (true, false) => "Vibe has no task tool (subagents start with agents.spawn)",
+        (false, false) => {
+            "Vibe has no grep tool (it searches through bash) nor task tool (subagents start \
+             with agents.spawn)"
+        }
+    };
+    let lost = [search.as_slice(), subagents.as_slice()].concat();
+    let verb = if lost.len() == 1 { "is" } else { "are" };
+    let grants_shell = crate::skills::vibe_tools(&agent.tools)
+        .iter()
+        .any(|t| t == "bash");
+    let advice = if !search.is_empty() && !grants_shell {
+        "; give it Bash to search"
+    } else {
+        ""
+    };
+    Some(format!(
+        "agent {}: {reason}, so {} {verb} left out of its enabled_tools{advice}",
+        crate::config::sanitize_name(&agent.name),
+        lost.join(", ")
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -491,6 +543,49 @@ mod tests {
             .map(|(path, _)| path.file_name().unwrap().to_string_lossy().to_string())
             .collect();
         assert_eq!(agents, vec!["plan.toml"]);
+    }
+
+    /// Vibe has no `grep` nor `task` tool (`RETIRED_TOOL_NAMES`, Vibe 3.2.3):
+    /// each agent, its own or a plugin's, that asked for search or subagents
+    /// is named, with what it is left without.
+    #[test]
+    fn test_warnings_name_agents_losing_search_or_subagents() {
+        let agent = |name: &str, tools: &[&str]| NormalizedAgent {
+            name: name.to_string(),
+            tools: tools.iter().map(|t| t.to_string()).collect(),
+            ..Default::default()
+        };
+        let config = NormalizedConfig {
+            agents: vec![
+                agent("reviewer", &["Read", "Grep", "Glob"]),
+                agent("lead", &["Read", "Bash", "Task"]),
+                agent("writer", &["Read", "Edit"]),
+            ],
+            plugins: vec![crate::config::NormalizedPlugin {
+                name: "kit".to_string(),
+                agents: vec![agent("finder", &["Grep", "Bash", "Agent"])],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let warnings = VibeAdapter.warnings(Path::new("/tmp/test"), &config);
+        let lost: Vec<_> = warnings
+            .iter()
+            .filter(|w| w.contains("agents.spawn") || w.contains("bash"))
+            .collect();
+        assert_eq!(
+            lost,
+            vec![
+                "agent reviewer: Vibe has no grep tool (it searches through bash), so Grep, Glob \
+                 are left out of its enabled_tools; give it Bash to search",
+                "agent lead: Vibe has no task tool (subagents start with agents.spawn), so Task \
+                 is left out of its enabled_tools",
+                "plugin kit: agent finder: Vibe has no grep tool (it searches through bash) nor \
+                 task tool (subagents start with agents.spawn), so Grep, Agent are left out of \
+                 its enabled_tools",
+            ],
+            "{warnings:?}"
+        );
     }
 
     #[test]

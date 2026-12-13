@@ -2,7 +2,7 @@
 
 > AWS's AI IDE, successor to Amazon Q CLI. Source: `--from kiro`
 
-**Last verified online:** 2026-12-07, against Kiro CLI 3.8.2 and IDE 1.6.42 (https://prod.download.cli.kiro.dev/stable/latest/manifest.json, https://kiro.dev/changelog/cli/, https://kiro.dev/changelog/ide/)
+**Last verified online:** 2026-12-13, against Kiro CLI 3.10.2 and IDE 1.7.25 (https://prod.download.cli.kiro.dev/stable/latest/manifest.json, https://kiro.dev/changelog/cli/, https://kiro.dev/changelog/ide/)
 
 ## Official docs
 
@@ -16,6 +16,7 @@
 - Getting started: https://kiro.dev/docs/getting-started/first-project/
 - Powers marketplace: https://kiro.dev/powers/
 - Custom agents: https://kiro.dev/docs/custom-agents/creating/
+- Built-in agents: https://kiro.dev/docs/custom-agents/built-in
 - Upgrade from CLI 2.x (formerly "What's new in CLI 3.0"): https://kiro.dev/docs/cli/v3/
 - Hooks: https://kiro.dev/docs/hooks/
 - Hook types: https://kiro.dev/docs/hooks/types/
@@ -86,6 +87,8 @@
 - Kiro always includes a root `AGENTS.md` (and discovers more in subdirectories), without inclusion modes, so in a project that keeps `AGENTS.md` its rules reach Kiro twice and glob/manual rules are always on there. Kiro CLI V3 supports all four steering inclusion modes; CLI V1/V2 load only `always` steering
 - When Kiro is a target, orphan cleanup removes every top-level `.md` in `.kiro/steering/` that the source did not generate, including the `product.md`/`tech.md`/`structure.md` Kiro's "Generate Steering Docs" creates; keep those in the source or set `clean = false`
 - Kiro reads AGENTS.md natively
+- Built-in agents: Default, Spec, Quick Spec, Bug Fix, Plan, and the CLI-only Guide and Help (https://kiro.dev/docs/custom-agents/built-in). Whether a project agent with one of those names shadows or overrides it is undocumented (unconfirmed; the built-in, creating, configuration-reference, subagents and CLI V3 pages say nothing about it); conforme writes such an agent as it is
+- Steering size: the IDE's context usage indicator "warns you when one always-included file you wrote is over 40,000 characters, or when your always-included files together are over 100,000 characters" (https://kiro.dev/docs/steering/). The generated always-on steering file (`general.md`, the instructions) counts toward both; conforme does not check it
 - CLI agent JSON format differs from IDE markdown format
 - The CLI and the IDE share the same MCP paths and schema (`.kiro/settings/mcp.json` workspace, `~/.kiro/settings/mcp.json` global); precedence is agent config > workspace > global
 - Remote MCP servers additionally accept `headers`, `oauth` and `oauthScopes`; conforme emits only `url` + `headers`

@@ -26,7 +26,7 @@ pub fn print_help_ai() {
             "Always rules → embedded in CLAUDE.md",
             "Glob rules → .claude/rules/{name}.md with paths: frontmatter",
             "Commands (.claude/commands/**/*.md) → synced as skills to other tools",
-            "Skills synced to .claude/skills/<name>/SKILL.md, agents to .claude/agents/<name>.md (Claude tool names and models only)",
+            "Skills synced to .claude/skills/<name>/SKILL.md, agents to .claude/agents/<name>.md (Claude tool names and models only; a frontmatter over 64 KB, which Claude Code does not load, is warned about)",
             "MCP merged into .mcp.json (`mcpServers`, ${VAR} references; per-server options kept)",
             "Legacy SSE servers written as type \"sse\", read back as SSE",
             "Reads AGENTS.md and .claude/AGENTS.md natively when no CLAUDE.md exists; conforme then reads both as Claude's source and never regenerates them",
@@ -160,7 +160,7 @@ pub fn print_help_ai() {
             "Hierarchical: ~/.gemini/GEMINI.md → project → subdirs",
             "context.fileName in .gemini/settings.json is honoured on read; when it names AGENTS.md, that file is the source",
             "Instructions written to the first context.fileName entry other than AGENTS.md (GEMINI.md by default); none when it names only AGENTS.md",
-            "Skills synced to .gemini/skills/<name>/SKILL.md (name, description, and manual invocation metadata)",
+            "Skills synced to .gemini/skills/<name>/SKILL.md (name, description, and manual invocation metadata Gemini ignores; sync warns that a manual skill may be invoked automatically)",
             "Agents synced to .gemini/agents/<name>.md (kind:local frontmatter, tools translated to Gemini names)",
             "MCP merged into .gemini/settings.json (Gemini format: httpUrl for HTTP)",
             "Legacy SSE servers written as url + type \"sse\" (read back as SSE)",
@@ -198,7 +198,7 @@ pub fn print_help_ai() {
         &[
             "Project files load only in a folder trusted in ~/.vibe/trusted_folders.toml",
             "Skills synced to .vibe/skills/<name>/SKILL.md (the shared .agents/skills/ is read only when .vibe/skills/ has none); a project skill named like a built-in one (vibe, skill-creator) wins",
-            "Subagents synced to .vibe/agents/<name>.toml (agent_type = \"subagent\", enabled_tools translated to Vibe tools); other agent files are the user's modes and are kept; a built-in or approval-policy name (default, ask, accept-edits, smart-approve, auto-approve, explore) and the reserved main are never written",
+            "Subagents synced to .vibe/agents/<name>.toml (agent_type = \"subagent\", enabled_tools translated to Vibe tools; search and subagent tools, which Vibe has no tool for, are left out with a warning); other agent files are the user's modes and are kept; a built-in or approval-policy name (default, ask, accept-edits, smart-approve, auto-approve, explore) and the reserved main are never written",
             "MCP merged into .vibe/config.toml as [[mcp_servers]] (stdio / streamable-http); `Authorization: Bearer ${VAR}` (else a header holding one ${VAR}, its text kept as api_key_format) becomes a static auth reading VAR, any other ${VAR} is passed as written; a command Vibe would shell-split wrongly is written as a list; a server that left the source is dropped, a disabled one kept",
             "Legacy SSE servers written as streamable-http with a warning (Vibe has no SSE transport)",
         ],
@@ -263,7 +263,9 @@ pub fn print_help_ai() {
          conforme's carry a .conforme-plugin marker. A bundle's hooks are translated: Claude \
          hooks/hooks.json, Vibe ai.mistral.vibe/hooks.toml (pre_tool, post_tool, post_agent, session_start, \
          session_end), \
-         Antigravity hooks.json (PreToolUse, PostToolUse, SessionStart, Stop). A bundle's MCP \
+         Antigravity hooks.json (PreToolUse, PostToolUse, SessionStart, Stop), Codex \
+         hooks/hooks.json (Codex's events) declared by the manifest's com.openai extension. \
+         A bundle's MCP \
          servers get ${{PLUGIN_ROOT}} (a command in the bundle as ./<path>) outside Claude Code. \
          migrate writes a plugin as a bundle into an output that holds bundles."
     );

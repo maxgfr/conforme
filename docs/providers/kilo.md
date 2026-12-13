@@ -2,7 +2,7 @@
 
 > Open-source coding agent, a fork of OpenCode: the `kilo` CLI and the VS Code extension built on it read the same project files. Source: `--from kilo`
 
-**Last verified online:** 2026-12-07, against Kilo Code 7.8.40 (https://github.com/Kilo-Org/kilocode/releases)
+**Last verified online:** 2026-12-13, against Kilo Code 7.8.40 (https://github.com/Kilo-Org/kilocode/releases)
 
 ## Official docs
 
@@ -17,6 +17,7 @@
 - MCP in the extension: https://kilo.ai/docs/automate/mcp/using-in-kilo-code
 - Settings: https://kilo.ai/docs/getting-started/settings
 - Repository: https://github.com/Kilo-Org/kilocode
+- Kilo Desktop (1.0.2, 2026-12-11; "Kilo Desktop bundles the Kilo CLI and runs it as its agent server", so it reads the same project files): https://github.com/Kilo-Org/kilo-desktop
 - CLI reference (`debug config`, `debug skill`, `config check`, `agent list`): https://kilo.ai/docs/code-with-ai/platforms/cli-reference
 - CLI runtime (config merge order, `kilo`/`opencode` files, `.kilo` and `.kilocode`): https://kilo.ai/docs/contributing/architecture/cli-runtime
 - Built-in agents (code, ask, plan, debug; orchestrator deprecated): https://kilo.ai/docs/code-with-ai/agents/using-agents
@@ -65,6 +66,8 @@ None: every rule file and the instruction file are always loaded.
 - https://kilo.ai/docs/customize/agents-md names an `AGENT.md` fallback that Kilo's source does not read (its fallbacks are `CLAUDE.md` and `CONTEXT.md`, `session/instruction.ts`); conforme follows the source
 
 ## Live check
+
+2026-12-13: Kilo 7.8.40 `config check` exited 1 on a `{env:API_TOKEN}` header witness; `debug config`, `debug skill` and `agent list` were run on the synced fixture.
 
 2026-12-07: Kilo Code 7.8.40 `config check` returned no warnings, `debug skill` listed the generated project skills and `agent list` found the fixture subagent.
 

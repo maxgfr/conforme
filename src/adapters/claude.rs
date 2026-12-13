@@ -318,6 +318,23 @@ impl AiToolAdapter for ClaudeAdapter {
     fn tool_warnings(&self, project_root: &Path, config: &NormalizedConfig) -> Vec<String> {
         let mut warnings =
             crate::plugins::bundle_warnings(project_root, config, &crate::plugins::CLAUDE_PLUGINS);
+        // Claude Code 2.1.340 skips a skill or agent whose frontmatter is over
+        // 64 KB (`skills::CLAUDE_FRONTMATTER_LIMIT`), its plugins' included.
+        let mut oversized =
+            crate::skills::claude_oversized_frontmatter(&config.skills, &config.agents, "");
+        for plugin in &config.plugins {
+            oversized.extend(crate::skills::claude_oversized_frontmatter(
+                &plugin.skills,
+                &plugin.agents,
+                &format!("plugin {} ", plugin.name),
+            ));
+        }
+        if !oversized.is_empty() {
+            warnings.push(format!(
+                "Claude Code does not load a skill or agent whose frontmatter is over 64 KB: {}",
+                oversized.join(", ")
+            ));
+        }
         for server in &config.mcp_servers {
             if RESERVED_MCP_SERVER_NAMES.contains(&server.name.as_str()) {
                 warnings.push(format!(
@@ -640,6 +657,54 @@ mod tests {
     };
     use std::collections::BTreeMap;
     use std::path::Path;
+
+    /// Claude Code 2.1.340 does not load "skills, commands, and agents from
+    /// a project or plugin" whose frontmatter is over 64 KB
+    /// (https://code.claude.com/docs/en/changelog): `warnings` names each,
+    /// in the project and in a plugin bundle, and nothing at the limit.
+    #[test]
+    fn test_warns_about_frontmatter_over_64_kb() {
+        let big = "x".repeat(70_000);
+        let skill = |name: &str, description: &str| NormalizedSkill {
+            name: name.to_string(),
+            description: description.to_string(),
+            content: "Body.".to_string(),
+            ..Default::default()
+        };
+        let config = NormalizedConfig {
+            skills: vec![skill("huge", &big), skill("small", "Small")],
+            agents: vec![NormalizedAgent {
+                name: "wordy".to_string(),
+                description: big.clone(),
+                content: "Review.".to_string(),
+                ..Default::default()
+            }],
+            plugins: vec![crate::config::NormalizedPlugin {
+                name: "kit".to_string(),
+                skills: vec![skill("packed", &big)],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let warnings = ClaudeAdapter.warnings(tmp.path(), &config);
+        let expected = "Claude Code does not load a skill or agent whose frontmatter is over \
+                        64 KB: skill huge (70024 bytes), agent wordy (70025 bytes), plugin kit \
+                        skill packed (70026 bytes)";
+        assert!(warnings.iter().any(|w| w == expected), "{warnings:?}");
+
+        // `description: ` plus `name: s` and a line break: exactly 64 KiB.
+        let fits = "y".repeat(crate::skills::CLAUDE_FRONTMATTER_LIMIT - 21);
+        let config = NormalizedConfig {
+            skills: vec![skill("s", &fits)],
+            ..Default::default()
+        };
+        let warnings = ClaudeAdapter.warnings(tmp.path(), &config);
+        assert!(
+            warnings.iter().all(|w| !w.contains("64 KB")),
+            "{warnings:?}"
+        );
+    }
 
     fn test_config() -> NormalizedConfig {
         NormalizedConfig {

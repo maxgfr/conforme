@@ -26,7 +26,8 @@ src/
                        trait marks the three tools, sync warns for the others
   hooks.rs          — Hooks (NormalizedHook: Claude Code's events and tool names) in each bundle format, and the
                        project's own (merge_vibe_project_toml: `conforme-` names; antigravity_group: the `conforme`
-                       group; Claude takes claude_json, Codex codex_json (CODEX_EVENTS), Copilot copilot_json /
+                       group; Claude takes claude_json, Codex codex_json (CODEX_EVENTS) and
+                       codex_plugin_json for its bundles (`${PLUGIN_ROOT}`), Copilot copilot_json /
                        read_copilot (flat entries, COPILOT_EVENTS); sync gates them on `hooks = true`): read_claude /
                        claude_json, vibe_toml / read_vibe (pre_tool, post_tool, post_agent, session_start, session_end,
                        a session hook with a matcher left out (SESSION_EVENTS); tool names through
@@ -40,7 +41,9 @@ src/
                        clash, items using ${PLUGIN_ROOT}-style variables and disabled plugins left out, each
                        warned; empty or duplicate plugin names an error); flatten_for keeps the plugins a
                        PluginShape holds (CLAUDE_PLUGINS, VIBE_PLUGINS, ANTIGRAVITY_PLUGINS, CODEX_PLUGINS: dir,
-                       BundleFormat; holds_rules, holds_agents — Codex bundles hold neither)
+                       BundleFormat; holds_rules, holds_agents — Codex bundles hold neither, but
+                       hold hooks: hooks/hooks.json declared by the manifest's `com.openai`
+                       extension, codex_hook_declarations reads every form Codex loads)
                        and flattens only the rest (rules of a Claude or Vibe bundle; a Claude plugin named like
                        a skill is left out, warned); generate_plugins / read_plugins write and read bundles
                        (manifest per format, components, loose text files, the PLUGIN_MARKER `.conforme-plugin`;
@@ -107,7 +110,8 @@ src/
                        and a hooks directory outside the repository (a global core.hooksPath, shared by every
                        repository) are refused; uninstall also removes the block earlier versions appended
   gitignore.rs      — `conforme gitignore install/uninstall` (a block without its end marker is refused,
-                       an unchanged file is "already up to date"): ignores the files each non-source
+                       an unchanged file is "already up to date", uninstall deletes a file left
+                       blank): ignores the files each non-source
                        adapter selected by only/exclude owns (root files anchored, rules/agents dirs
                        by suffix; Gemini's pattern is the context file it writes); merged settings
                        files, the source's own locations and its source_files() stay tracked
@@ -162,7 +166,7 @@ src/
                        round-trip skills/agents on read(); parse_frontmatter_tool_list splits outside parentheses
                        (`Bash(git add:*)`); a skill folder holding a SKILL.md without the marker is never adopted
                        nor pruned; TOOL_EQUIVALENTS translates agent tools
-                       for Claude/Gemini/Kiro/Vibe (Gemini `mcp_*` ⇄ Kiro `@mcp`, Kiro todo tool `todo`; a Kiro agent's `task`, its task-list tool, reads as `todo`);
+                       for Claude/Gemini/Kiro/Vibe (Vibe `grep`/`task` read back but never written, `vibe_ungranted_tools`; Gemini `mcp_*` ⇄ Kiro `@mcp`, Kiro todo tool `todo`; a Kiro agent's `task`, its task-list tool, reads as `todo`);
                        claude_model/gemini_model/opencode_model keep only values the tool accepts
                        (claude_model drops dotted ids such as Kiro's `claude-sonnet-4.5`;
                        gemini_model also keeps `gemma-*`); kiro_model/copilot_model/cursor_model drop
@@ -188,8 +192,9 @@ src/
                        name read as the skill; skips what Claude Code refuses: a skill or command name with
                        control, zero-width, bidi, private-use, odd blank or </> characters (claude_loads_name),
                        an agent whose frontmatter is not strict YAML or whose name starts with -, holds : or
-                       passes 256 characters; warns about a reserved MCP server name and a credential variable
-                       Claude Code reads as empty in a remote server's url and headers
+                       passes 256 characters; warns about a reserved MCP server name, a credential variable
+                       Claude Code reads as empty in a remote server's url and headers, and a skill or agent
+                       whose frontmatter is over 64 KB (skills::claude_oversized_frontmatter)
     grok.rs         — Grok Build: .cursor/rules/**/*.mdc, read recursively (alwaysApply/globs/description), plus .cursorrules; subagents at .cursor/agents/*.md and .grok/agents/*.md (unified CLI; terminal built-in overrides protected)
     devin.rs        — Devin Desktop (formerly Windsurf): writes .devin/{rules,skills,mcp_config.json}; reads
                        .devin/ and the legacy .windsurf/ (both loaded upstream) and cleans conforme's legacy copies;
@@ -221,14 +226,17 @@ src/
     gemini.rs       — Gemini CLI: writes the first `context.fileName` entry other than AGENTS.md (GEMINI.md
                        by default; none when it names only AGENTS.md); on read, the files `context.fileName`
                        names (AGENTS.md among them is read with the AGENTS.md convention); remote agents
-                       (`kind: remote`, or an agent card without `kind`) and `_` drafts left alone
+                       (`kind: remote`, or an agent card without `kind`) and `_` drafts left alone; warns about each manual-only
+                       skill (Gemini's skill loader reads only `name` and `description`)
     zed.rs          — Zed AI: generates .rules; detects .zed/ too, reads/protects first matching instruction file (AGENTS.md convention if selected)
     kiro.rs         — Kiro (AWS): .kiro/steering/*.md (inclusion/fileMatchPattern); skills read from the
                        shared .agents/skills/ only when .kiro/skills/ has none (a source_files() entry then)
     deepseek.rs     — DeepSeek Harness (dsh): reads AGENTS.md natively; skills at .dsh/skills/<name>/SKILL.md
     vibe.rs         — Mistral Vibe: reads AGENTS.md natively; .vibe/skills/, .vibe/agents/<name>.toml subagents
                        (other agent files are the user's modes; built-in agent names never written), MCP merged
-                       into .vibe/config.toml; warns about built-in and reserved (`main`) agent names and `${VAR}` Vibe does not expand
+                       into .vibe/config.toml; warns about built-in and reserved (`main`) agent names, `${VAR}` Vibe does not expand,
+                       and agents asking for search or subagents (Vibe 3.2.3 has no `grep` nor `task` tool, so
+                       neither is written; a hook matcher on Grep/Glob/Task is left out)
     kilo.rs         — Kilo Code (OpenCode fork): reads AGENTS.md (else CLAUDE.md, CONTEXT.md) and .kilo/rules/*.md
                        natively; .kilo/skills/, .kilo/agents/*.md (built-in names skipped), MCP merged into
                        .kilo/kilo.jsonc or the existing kilo.json(c) (read: every kilo/opencode.json(c) Kilo
