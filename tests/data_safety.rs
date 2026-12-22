@@ -150,6 +150,106 @@ fn test_init_imports_for_a_configured_source_without_instructions() {
     assert!(read(dir.path(), "CLAUDE.md").contains("Precious."));
 }
 
+// ===== migrate =====
+
+#[test]
+fn test_migrate_keeps_a_nested_skill_with_a_binary_file() {
+    let dir = project(&[
+        (
+            ".cursor/rules/a.mdc",
+            "---\nalwaysApply: true\n---\nHello.\n",
+        ),
+        (
+            ".cursor/skills/team/ship/SKILL.md",
+            "---\nname: ship\ndescription: Ship\n---\nShip it.\n",
+        ),
+        (
+            ".cursor/skills/team/deep/plain/SKILL.md",
+            "---\nname: plain\ndescription: Plain\n---\nPlain.\n",
+        ),
+    ]);
+    let root = dir.path();
+    write(root, ".cursor/skills/team/ship/image.png", b"\xff\xfe");
+    run(root, &["migrate", "--source", "grok", "--output", "claude"]).success();
+    assert_eq!(
+        fs::read(root.join(".cursor/skills/team/ship/image.png")).unwrap(),
+        b"\xff\xfe"
+    );
+    assert!(root.join(".cursor/skills/team/ship/SKILL.md").exists());
+    assert!(root.join(".claude/skills/ship/SKILL.md").exists());
+    // A nested skill of text files is carried whole, and leaves.
+    assert!(root.join(".claude/skills/plain/SKILL.md").exists());
+    assert!(!root.join(".cursor/skills/team/deep").exists());
+}
+
+#[test]
+fn test_migrate_keeps_two_skills_of_the_same_name() {
+    // Only the first one is read: the other was deleted without a copy.
+    let skill = |body: &str| format!("---\nname: ship\ndescription: Ship\n---\n{body}\n");
+    let dir = project(&[
+        (
+            ".cursor/rules/a.mdc",
+            "---\nalwaysApply: true\n---\nHello.\n",
+        ),
+        (".cursor/skills/a/ship/SKILL.md", &skill("First.")),
+        (".cursor/skills/b/ship/SKILL.md", &skill("Second.")),
+    ]);
+    run(
+        dir.path(),
+        &["migrate", "--source", "grok", "--output", "claude"],
+    )
+    .success();
+    assert!(read(dir.path(), ".cursor/skills/a/ship/SKILL.md").contains("First."));
+    assert!(read(dir.path(), ".cursor/skills/b/ship/SKILL.md").contains("Second."));
+}
+
+#[test]
+fn test_migrate_keeps_the_agents_the_output_cannot_hold_as_they_are() {
+    let claude =
+        "---\nname: reviewer\ndescription: Review\nmemory: project\nmaxTurns: 7\n---\nReview it.\n";
+    let toml =
+        "name = \"reviewer\"\ndescription = \"Review\"\ndeveloper_instructions = \"Review it.\"\n";
+    for output in ["zed", "devin", "zoocode", "deepseek"] {
+        for (source, own, path, text) in [
+            (
+                "claude",
+                "CLAUDE.md",
+                ".claude/agents/team/reviewer.md",
+                claude,
+            ),
+            // The file name is not the agent's.
+            ("claude", "CLAUDE.md", ".claude/agents/second.md", claude),
+            (
+                "copilot",
+                ".github/copilot-instructions.md",
+                ".github/agents/team/r.agent.md",
+                claude,
+            ),
+            ("codex", "AGENTS.md", ".codex/agents/team/r.toml", toml),
+        ] {
+            let dir = project(&[(own, "Hello.\n"), (path, text)]);
+            let args = ["migrate", "--source", source, "--output", output];
+            run(dir.path(), &[&args[..], &["--dry-run"]].concat())
+                .success()
+                .stdout(predicate::str::contains(path).not());
+            run(dir.path(), &args).success();
+            assert_eq!(read(dir.path(), path), text, "{source} to {output}");
+        }
+    }
+    // An output that holds agents gets them, and the source's leave.
+    let dir = project(&[
+        ("CLAUDE.md", "Hello.\n"),
+        (".claude/agents/team/reviewer.md", claude),
+    ]);
+    run(
+        dir.path(),
+        &["migrate", "--source", "claude", "--output", "grok"],
+    )
+    .success();
+    assert!(!dir.path().join(".claude/agents").exists());
+    assert!(dir.path().join(".cursor/agents/reviewer.md").exists());
+}
+
 // ===== remove =====
 
 #[test]

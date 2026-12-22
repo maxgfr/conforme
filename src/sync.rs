@@ -2802,6 +2802,11 @@ pub fn run_migrate(
                 .into_iter()
                 .map(|(path, _)| path),
         );
+        kept_paths.extend(lost_agent_files(
+            project_root,
+            source_adapter.as_ref(),
+            &lost,
+        )?);
     }
     // An output file reached through a link into the source's files
     // (`AGENTS.md -> CLAUDE.md`, `.kiro/steering -> ../.claude/rules`) would
@@ -2841,13 +2846,14 @@ pub fn run_migrate(
         .into_iter()
         .filter(|dir| !is_one_of(&dir.path, &staying_dirs_left))
         .collect();
-    // A skill folder bundling a file conforme cannot carry (not text) stays,
-    // its SKILL.md with it; text files (scripts, references) are copied.
-    let bundled_skill_dirs: Vec<std::path::PathBuf> = source_adapter
+    // A skill folder the output does not get whole stays (see
+    // [`uncarried_skill_folders`]); text files (scripts, references) are
+    // copied.
+    let uncarried_skill_dirs: Vec<std::path::PathBuf> = source_adapter
         .managed_directories(project_root)
         .iter()
         .filter(|dir| dir.kind == adapters::ManagedKind::Skills)
-        .flat_map(|dir| bundled_skill_folders(&dir.path))
+        .flat_map(|dir| uncarried_skill_folders(dir, &lost))
         .collect();
     // A source file may really be a staying tool's: reached through a link
     // (`.claude/skills -> ../.agents/skills`), or the file a staying tool
@@ -2867,7 +2873,7 @@ pub fn run_migrate(
     let is_kept = |path: &std::path::PathBuf| {
         if kept_paths.contains(path)
             || staying_dirs.iter().any(|dir| path.starts_with(dir))
-            || bundled_skill_dirs.iter().any(|dir| path.starts_with(dir))
+            || uncarried_skill_dirs.iter().any(|dir| path.starts_with(dir))
         {
             return true;
         }
@@ -3580,20 +3586,120 @@ fn sections_missing_from(config: &NormalizedConfig, old: &NormalizedConfig) -> N
     missing
 }
 
-/// Skill folders of a skills directory that bundle a file conforme cannot
-/// carry to the output (not UTF-8 text: an image, a binary). Text files are
-/// copied with the skill.
-fn bundled_skill_folders(skills_dir: &Path) -> Vec<std::path::PathBuf> {
-    let Ok(entries) = std::fs::read_dir(skills_dir) else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|folder| folder.is_dir())
-        .filter(|folder| {
-            crate::skills::uncarried_skill_files(folder).is_ok_and(|files| !files.is_empty())
+/// The skill folders of a skills directory, at any depth when the tool scans
+/// it recursively, that `migrate` does not carry whole to the output, and so
+/// leaves in place:
+/// - one that bundles a file conforme cannot carry (not UTF-8 text: an image,
+///   a binary), or that cannot be read;
+/// - one of `lost`, the skills the output cannot hold;
+/// - those that share their name: only one of them was read.
+fn uncarried_skill_folders(
+    dir: &adapters::ManagedDir,
+    lost: &NormalizedConfig,
+) -> Vec<std::path::PathBuf> {
+    let mut folders = Vec::new();
+    let mut parents = vec![dir.path.clone()];
+    while let Some(parent) = parents.pop() {
+        let Ok(entries) = std::fs::read_dir(&parent) else {
+            continue;
+        };
+        for folder in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
+            if folder.join("SKILL.md").is_file() {
+                folders.push((item_names(&folder.join("SKILL.md"), &folder), folder));
+            } else if dir.recursive && adapters::is_real_dir(&folder) {
+                parents.push(folder);
+            }
+        }
+    }
+    folders
+        .iter()
+        .enumerate()
+        .filter(|(at, (names, folder))| {
+            crate::skills::uncarried_skill_files(folder).map_or(true, |files| !files.is_empty())
+                || is_named(names, lost.skills.iter().map(|skill| &skill.name))
+                || folders
+                    .iter()
+                    .enumerate()
+                    .any(|(other, (others, _))| other != *at && names.last() == others.last())
         })
+        .map(|(_, (_, folder))| folder.clone())
         .collect()
+}
+
+/// The files of the source that hold the agents of `lost`, the ones the
+/// output cannot hold: where they really are (nested in a team folder, or
+/// under a file name that is not the agent's), with the settings conforme does
+/// not model.
+fn lost_agent_files(
+    project_root: &Path,
+    source: &dyn AiToolAdapter,
+    lost: &NormalizedConfig,
+) -> Result<Vec<std::path::PathBuf>> {
+    let generated = source.generate(
+        project_root,
+        &NormalizedConfig {
+            agents: lost.agents.clone(),
+            ..Default::default()
+        },
+    )?;
+    let mut files = Vec::new();
+    for dir in source.managed_directories(project_root) {
+        if generated
+            .iter()
+            .any(|(path, _)| path.starts_with(&dir.path))
+        {
+            files.extend(migrated_files(&dir)?.into_iter().filter(|path| {
+                is_named(
+                    &item_names(path, path),
+                    lost.agents.iter().map(|agent| &agent.name),
+                )
+            }));
+        }
+    }
+    Ok(files)
+}
+
+/// The names the skill or agent in `file` may go by: the one its file or
+/// folder (`named`) has, then the one it declares. None when it cannot be
+/// parsed.
+fn item_names(file: &Path, named: &Path) -> Vec<String> {
+    let base = named.file_name().unwrap_or_default().to_string_lossy();
+    let base = [".agent.md", ".md", ".toml"]
+        .iter()
+        .find_map(|suffix| base.strip_suffix(suffix))
+        .unwrap_or(&base)
+        .to_string();
+    let declared = if file.extension().is_some_and(|e| e == "toml") {
+        crate::config::read_text(file)
+            .and_then(|text| crate::redact::toml_table(&text))
+            .map(|table| {
+                table
+                    .get("name")
+                    .and_then(toml::Value::as_str)
+                    .map(str::to_string)
+            })
+    } else {
+        crate::frontmatter::read(file).map(|(fields, _)| {
+            fields
+                .get("name")
+                .and_then(|name| name.as_str())
+                .map(str::to_string)
+        })
+    };
+    match declared {
+        Ok(declared) => [base]
+            .into_iter()
+            .chain(declared)
+            .map(|name| crate::config::sanitize_name(&name))
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Whether an item going by `names` (see [`item_names`]) is one of `wanted`.
+/// One that cannot be parsed may be any of them.
+fn is_named<'a>(names: &[String], mut wanted: impl Iterator<Item = &'a String>) -> bool {
+    wanted.any(|name| names.is_empty() || names.contains(&crate::config::sanitize_name(name)))
 }
 
 /// The files `migrate` removes from a managed directory of the source tool:
