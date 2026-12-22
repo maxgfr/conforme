@@ -69,6 +69,7 @@
 - Always/AgentDecision/Manual rules -> inlined in `copilot-instructions.md`
 - GlobMatch rules -> separate `.instructions.md` files
 - Skills -> `.github/skills/<name>/SKILL.md`
+- Agents -> `.github/agents/<name>.agent.md`; in `tools`, Gemini CLI and Kiro tool IDs become Claude Code's names (aliases Copilot takes, case-insensitively) and MCP tools `server/tool`, since "All unrecognized tool names are ignored" (https://docs.github.com/en/copilot/reference/custom-agents-configuration, 2026-12-22)
 - Detection: `.github/copilot-instructions.md`, a `.github/instructions/`, `.github/agents/` or `.github/skills/` directory, or `.github/mcp.json` / `.vscode/mcp.json` (a root `.mcp.json` alone is ambiguous with Claude Code)
 - `read()` round-trips instructions/rules plus skills (`.github/skills/*/SKILL.md`), subagents (`.github/agents/**/*.agent.md`), and MCP: workspace-root `.mcp.json` takes precedence over both `.github/mcp.json` and same-name legacy VS Code entries. Without the root file, read `.vscode/mcp.json`, then entries unique to `.github/mcp.json`. A native root file is a source file shared with Claude Code and is never overwritten by a target when Copilot is the source.
 - `${VAR:-default}` loses its default in `${env:VAR}`: `sync` warns

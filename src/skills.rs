@@ -1051,17 +1051,7 @@ pub fn generate_copilot_agents(
                 serde_norway::Value::String(model.to_string()),
             );
         }
-        if !agent.tools.is_empty() {
-            let yaml_tools: Vec<serde_norway::Value> = agent
-                .tools
-                .iter()
-                .map(|t| serde_norway::Value::String(t.clone()))
-                .collect();
-            fields.insert(
-                "tools".to_string(),
-                serde_norway::Value::Sequence(yaml_tools),
-            );
-        }
+        insert_tool_list(&mut fields, &copilot_tools(&agent.tools));
 
         let content = frontmatter::serialize(&fields, &format!("{}\n", agent.content))?;
         files.push((agents_dir.join(filename), content));
@@ -1407,10 +1397,17 @@ const CLAUDE_TOOLS: &[&str] = &[
     "Write",
 ];
 
+/// VS Code's tool sets, whose tools are written `read/readFile` like the tools
+/// of an MCP server (`SpecedToolAliases` in its `languageModelToolsService.ts`).
+const VSCODE_TOOL_SETS: &[&str] = &[
+    "agent", "edit", "execute", "read", "search", "todo", "vscode", "web",
+];
+
 /// An MCP tool reference in any host's spelling, as `(server, tool)`, where
 /// `tool` is `None` for "every tool of the server":
 /// Claude Code / Devin `mcp__srv__tool` and `mcp__srv`, Gemini
-/// `mcp_srv_tool` and `mcp_srv_*`, Kiro `@srv/tool` and `@srv`.
+/// `mcp_srv_tool` and `mcp_srv_*`, Kiro `@srv/tool` and `@srv`, Copilot
+/// `srv/tool` and `srv/*`.
 fn parse_mcp_tool(name: &str) -> Option<(&str, Option<&str>)> {
     if let Some(rest) = name.strip_prefix("mcp__") {
         return match rest.split_once("__") {
@@ -1435,7 +1432,15 @@ fn parse_mcp_tool(name: &str) -> Option<(&str, Option<&str>)> {
         }
         .filter(|(server, _)| !server.is_empty());
     }
-    None
+    // A `.` marks a VS Code extension (`azure.some-extension/some-tool`).
+    let slug = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let (server, tool) = name.split_once('/')?;
+    let tool = if tool == "*" { None } else { Some(tool) };
+    let is_server = !server.is_empty()
+        && server.chars().all(slug)
+        && !VSCODE_TOOL_SETS.contains(&server)
+        && tool != Some("");
+    is_server.then_some((server, tool))
 }
 
 /// Whether `name` is an MCP tool name Gemini's agent validator accepts
@@ -1523,6 +1528,34 @@ fn claude_tools(tools: &[String]) -> Vec<String> {
         |row| row.3,
         "Read",
     )
+}
+
+/// Write a tool list with names Copilot knows. It takes Claude Code's names as
+/// aliases and VS Code's own, but ignores Gemini CLI's and Kiro's tool IDs
+/// (`read_file`), which would leave the agent without tools; an MCP tool is
+/// `server/tool`. Any other name is kept: "All unrecognized tool names are
+/// ignored".
+/// <https://docs.github.com/en/copilot/reference/custom-agents-configuration>
+fn copilot_tools(tools: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for tool in tools {
+        let name = if tool == "@builtin" {
+            "*".to_string()
+        } else if let Some((server, mcp_tool)) = parse_mcp_tool(tool) {
+            format!("{server}/{}", mcp_tool.unwrap_or("*"))
+        } else if tool.contains('_') || tool == "replace" {
+            TOOL_EQUIVALENTS
+                .iter()
+                .find(|row| row.0.eq_ignore_ascii_case(tool))
+                .map_or_else(|| tool.clone(), |row| row.3.to_string())
+        } else {
+            tool.clone()
+        };
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
 }
 
 /// Translate `tools` into a target vocabulary. A restricted source list in
@@ -2012,6 +2045,55 @@ mod tests {
             .ends_with(".agent.md"));
         assert!(files[0].1.contains("name: reviewer"));
         assert!(files[0].1.contains("model: gpt-4o"));
+    }
+
+    #[test]
+    fn test_copilot_agent_tools_use_names_copilot_knows() {
+        // Copilot ignores a tool name it does not know: an agent synced from
+        // Gemini CLI had no tool at all.
+        let tools = |names: &[&str]| {
+            copilot_tools(&names.iter().map(|n| n.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            tools(&[
+                "read_file",
+                "grep_search",
+                "run_shell_command",
+                "replace",
+                "write_file",
+                "web_fetch"
+            ]),
+            ["Read", "Grep", "Bash", "Edit", "Write", "WebFetch"]
+        );
+        assert_eq!(
+            tools(&["mcp__github__get_issue", "mcp__docs"]),
+            ["github/get_issue", "docs/*"]
+        );
+        assert_eq!(tools(&["@docs/find", "@builtin"]), ["docs/find", "*"]);
+        // And back: Copilot's spelling was dropped by the other tools.
+        let mcp = ["Read", "github/get_issue", "docs/*", "Read(src/*)"].map(String::from);
+        assert_eq!(
+            claude_tools(&mcp),
+            ["Read", "mcp__github__get_issue", "mcp__docs", "Read(src/*)"]
+        );
+        // Copilot's and VS Code's own names, and unknown ones, stay.
+        let own = [
+            "read",
+            "codebase",
+            "gh/*",
+            "x_custom",
+            "read/readFile",
+            "azure.ext/find",
+        ];
+        assert_eq!(tools(&own), own);
+        // VS Code's tool sets and extensions are not MCP servers.
+        let vscode = [
+            "Bash",
+            "read/readFile",
+            "vscode/askQuestions",
+            "azure.ext/find",
+        ];
+        assert_eq!(claude_tools(&vscode.map(String::from)), ["Bash"]);
     }
 
     #[test]
