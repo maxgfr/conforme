@@ -436,3 +436,74 @@ fn test_errors_and_warnings_hide_secrets() {
     let shown = shows_no_secret(dir.path(), &["sync"]);
     assert!(shown.contains("loses its default"), "{shown}");
 }
+
+// ===== Stale instructions =====
+
+#[test]
+fn test_instructions_the_source_dropped_are_out_of_sync() {
+    let skill = "## Skill: ship\n<!-- description: Ship -->\nShip it.\n";
+    for (tool, marker, file) in [
+        ("Claude Code", ".claude/", "CLAUDE.md"),
+        ("Claude Code", ".claude/CLAUDE.md", ".claude/CLAUDE.md"),
+        ("Gemini CLI", ".gemini/", "GEMINI.md"),
+        (
+            "GitHub Copilot",
+            ".github/instructions/",
+            ".github/copilot-instructions.md",
+        ),
+        ("Zed", ".zed/", ".rules"),
+    ] {
+        let dir = project(&[
+            ("AGENTS.md", &format!("Obsolete.\n\n{skill}")),
+            (marker, ""),
+        ]);
+        let root = dir.path();
+        run(root, &["sync"]).success();
+        run(root, &["check"]).success();
+        write(root, "AGENTS.md", skill.as_bytes());
+        run(root, &["sync"])
+            .success()
+            .stderr(predicate::str::contains(file))
+            .stdout(predicate::str::contains("already in sync").not());
+        // It may be the user's: named, never deleted.
+        assert!(read(root, file).contains("Obsolete."), "{tool}");
+        run(root, &["check"])
+            .failure()
+            .stdout(predicate::str::contains(file))
+            .stdout(predicate::str::contains("to fix").not());
+        run(root, &["diff"])
+            .success()
+            .stdout(predicate::str::contains(file))
+            .stdout(predicate::str::contains("All configs in sync").not());
+        run(root, &["status"])
+            .success()
+            .stdout(predicate::str::contains("Out of sync"));
+        fs::remove_file(root.join(file)).unwrap();
+        run(root, &["check"]).success();
+        run(root, &["diff"])
+            .success()
+            .stdout(predicate::str::contains("All configs in sync"));
+    }
+}
+
+#[test]
+fn test_an_instruction_file_that_holds_nothing_stale_is_in_sync() {
+    let skill = "## Skill: ship\n<!-- description: Ship -->\nShip it.\n";
+    for text in ["", "\n", "@AGENTS.md\n"] {
+        let dir = project(&[("AGENTS.md", skill), ("CLAUDE.md", text), (".claude/", "")]);
+        run(dir.path(), &["sync"]).success();
+        run(dir.path(), &["check"]).success();
+        assert_eq!(read(dir.path(), "CLAUDE.md"), text);
+    }
+    // Kilo Code reads CLAUDE.md itself: it is the source.
+    let dir = project(&[
+        (
+            "CLAUDE.md",
+            "## Rule: ts\n<!-- activation: glob **/*.ts -->\nStrict.\n",
+        ),
+        (".kilo/", ""),
+        (".conformerc.toml", "source = \"kilo\"\n"),
+    ]);
+    run(dir.path(), &["sync"]).success();
+    run(dir.path(), &["check"]).success();
+}

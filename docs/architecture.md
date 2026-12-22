@@ -92,13 +92,15 @@ src/
                        cannot hold at all (carried_agents_md_sections); sync -n lists orphans and AGENTS.md;
                        check and diff refuse what sync refuses (checked_source); status shows read errors;
                        migrate prunes emptied directories and points `.conformerc.toml` `source` at its output;
-                       add validates the resulting AGENTS.md before writing; Held memoizes what a tool holds)
+                       add validates the resulting AGENTS.md before writing; stale_instructions is the instruction file a tool
+                       still loads when the source has none: check, diff and status report it, sync names it, nothing deletes it;
+                       migrate keeps the skills and agents it does not carry whole (uncarried_skill_folders, lost_agent_files); Held memoizes what a tool holds)
   detect.rs         — Tool detection (which tools present in project)
-  json_settings.rs  — JSONC-safe merge of conforme's keys into user-owned JSON settings files
-                       (in-place edit keeps comments; unparsable file is refused, never overwritten;
   redact.rs         — Hides credentials in what is printed: Redactor finds them in the versions of a file a preview
                        compares (JSON, TOML, YAML, AGENTS.md MCP sections, prose), text() in one message; toml_document /
                        toml_table parse TOML with an error that names the line without quoting it
+  json_settings.rs  — JSONC-safe merge of conforme's keys into user-owned JSON settings files
+                       (in-place edit keeps comments; unparsable file is refused, never overwritten;
                        merge_server_entries keeps per-server keys conforme does not own;
                        is_expressible_server: an entry with neither `command` nor `url`/`httpUrl`/`serverUrl`,
                        or a Claude `type: "sdk"` one, is skipped on read and kept untouched on write

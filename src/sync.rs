@@ -426,6 +426,9 @@ struct TargetOutput {
     files: Vec<(std::path::PathBuf, String)>,
     /// What the target must leave alone, written or deleted.
     guard: TargetGuard,
+    /// The target's instruction file, when the source has no instructions
+    /// left for it (see [`stale_instructions`]).
+    stale: Vec<std::path::PathBuf>,
 }
 
 /// The files a target must neither write nor delete as an orphan: those that
@@ -721,12 +724,60 @@ fn target_output(
         .filter(|(path, _)| !guard.keeps(path))
         .cloned()
         .collect();
+    let stale = stale_instructions(project_root, target, &expected, &guard)?;
     Ok(TargetOutput {
         expected,
         files,
         guard,
+        stale,
     })
 }
+
+/// The instruction files of a target (`CLAUDE.md`, `GEMINI.md`,
+/// `.github/copilot-instructions.md`, `.rules`) that hold text while the
+/// source has none for it. Nothing in such a file says whether an earlier
+/// sync or the user wrote it, so `sync` never deletes it; but the tool loads
+/// it, so `sync` names it, and `check`, `diff` and `status` report it. One in a
+/// managed directory is an orphan like any other, and one that only imports
+/// AGENTS.md holds nothing of its own.
+fn stale_instructions(
+    project_root: &Path,
+    target: &dyn AiToolAdapter,
+    expected: &[(std::path::PathBuf, String)],
+    guard: &TargetGuard,
+) -> Result<Vec<std::path::PathBuf>> {
+    let with_instructions = target.generate(
+        project_root,
+        &NormalizedConfig {
+            instructions: "Instructions.".to_string(),
+            ..Default::default()
+        },
+    )?;
+    let managed = target.managed_directories(project_root);
+    let mut stale = Vec::new();
+    for (path, _) in with_instructions {
+        if expected.iter().any(|(expected, _)| *expected == path)
+            || target.is_shared_file(&path)
+            || managed.iter().any(|dir| path.starts_with(&dir.path))
+            || !path.is_file()
+            || guard.keeps(&path)
+        {
+            continue;
+        }
+        let holds_text = std::fs::read_to_string(&path).map_or(true, |text| {
+            !text.trim().is_empty() && beside_agents_md_import(&text) != Some(false)
+        });
+        if holds_text {
+            stale.push(path);
+        }
+    }
+    Ok(stale)
+}
+
+/// What to do about [`stale_instructions`].
+const STALE_INSTRUCTIONS: &str =
+    "the source has no instructions, but the tool still loads this file. conforme does not \
+     delete it, since you may have written it: delete it, or move its text into the source";
 
 /// The AGENTS.md sync generates, when it does: a tool is the source, the
 /// source does not read AGENTS.md itself, and `generate_agents_md` is on.
@@ -1732,6 +1783,7 @@ pub fn run_sync(
     // One tool that cannot be synced (an unparsable settings file) does not
     // stop the others; the command fails at the end.
     let mut failed = Vec::new();
+    let mut any_stale = false;
     let mut any_output = !targets.is_empty();
     for adapter in targets {
         // Warn about capability loss
@@ -1744,6 +1796,15 @@ pub fn run_sync(
 
         let synced = target_output(project_root, &source_id, adapter, &config, &source_files)
             .and_then(|output| {
+                for path in &output.stale {
+                    any_stale = true;
+                    eprintln!(
+                        "  {} {} {}: {STALE_INSTRUCTIONS}",
+                        "!".yellow(),
+                        adapter.name(),
+                        path.strip_prefix(project_root).unwrap_or(path).display()
+                    );
+                }
                 if dry_run {
                     preview_target(project_root, &source_id, adapter, &output, should_clean)
                         .map(|()| false)
@@ -1813,7 +1874,7 @@ pub fn run_sync(
 
     if !any_output {
         print_no_other_tool();
-    } else if !dry_run && !any_written {
+    } else if !dry_run && !any_written && !any_stale {
         println!("{} All configs already in sync.", "=".green());
     }
 
@@ -2211,6 +2272,7 @@ fn target_differences(
 ) -> Result<(TargetOutput, Vec<std::path::PathBuf>)> {
     let output = target_output(project_root, source_id, target, config, source_files)?;
     let mut differing = differing_files(&output.files)?;
+    differing.extend(output.stale.iter().cloned());
     if clean {
         differing.extend(target_orphans(project_root, source_id, target, &output)?);
     }
@@ -2288,6 +2350,7 @@ pub fn run_check(project_root: &Path, from: Option<&str>, verbose: bool) -> Resu
 
     let adapters = adapters::all_adapters();
     let mut out_of_sync = Vec::new();
+    let mut stale = Vec::new();
     let source_files = source_files_for(project_root, &source_id, &config);
     // An empty source makes sync stop without writing anything: there is
     // nothing to compare, and what the other tools hold is stale.
@@ -2303,7 +2366,7 @@ pub fn run_check(project_root: &Path, from: Option<&str>, verbose: bool) -> Resu
         warn_rules_outside_agents_md(held, project_root, &source_id, adapter, &config)?;
         // An orphan sync would remove (a stale rule, a bundled file the source
         // dropped) is out of sync too.
-        let (_, tool_diffs) = target_differences(
+        let (output, tool_diffs) = target_differences(
             project_root,
             &source_id,
             adapter,
@@ -2312,6 +2375,7 @@ pub fn run_check(project_root: &Path, from: Option<&str>, verbose: bool) -> Resu
             project_cfg.clean,
         )?;
 
+        stale.extend(output.stale);
         if !tool_diffs.is_empty() {
             out_of_sync.push((adapter.name().to_string(), tool_diffs));
         } else if verbose {
@@ -2350,7 +2414,17 @@ pub fn run_check(project_root: &Path, from: Option<&str>, verbose: bool) -> Resu
                 );
             }
         }
-        println!("\nRun {} to fix.", "conforme sync".bold());
+        println!();
+        for path in &stale {
+            println!(
+                "{}: {STALE_INSTRUCTIONS}.",
+                path.strip_prefix(project_root).unwrap_or(path).display()
+            );
+        }
+        let to_sync: usize = out_of_sync.iter().map(|(_, files)| files.len()).sum();
+        if to_sync > stale.len() {
+            println!("Run {} to fix.", "conforme sync".bold());
+        }
         std::process::exit(1);
     }
 }
@@ -2532,6 +2606,7 @@ pub fn run_diff(
         String,
         Vec<(std::path::PathBuf, String)>,
         Vec<std::path::PathBuf>,
+        Vec<std::path::PathBuf>,
     );
     let mut outputs: Vec<Output> = Vec::new();
     if !config.is_empty() {
@@ -2542,29 +2617,39 @@ pub fn run_diff(
             } else {
                 Vec::new()
             };
-            outputs.push((adapter.name().to_string(), output.files, orphans));
+            outputs.push((
+                adapter.name().to_string(),
+                output.files,
+                orphans,
+                output.stale,
+            ));
         }
         if let Some(agents_md) =
             generated_agents_md(project_root, &source_id, &project_cfg, &config)
         {
-            outputs.push(("AGENTS.md".to_string(), vec![agents_md], Vec::new()));
+            outputs.push((
+                "AGENTS.md".to_string(),
+                vec![agents_md],
+                Vec::new(),
+                Vec::new(),
+            ));
         }
     }
 
-    for (name, generated, orphans) in &outputs {
+    for (name, generated, orphans, stale) in &outputs {
         let mut tool_has_diff = false;
-        for path in orphans {
+        let left_over = orphans
+            .iter()
+            .map(|path| (path, "orphan, sync removes it"))
+            .chain(stale.iter().map(|path| (path, STALE_INSTRUCTIONS)));
+        for (path, why) in left_over {
             if !tool_has_diff {
                 println!("{} {}:", ">".cyan(), name.bold());
                 tool_has_diff = true;
                 any_diff = true;
             }
             let rel_path = path.strip_prefix(project_root).unwrap_or(path);
-            println!(
-                "  {}: {}",
-                rel_path.display().to_string().bold(),
-                "orphan, sync removes it".red()
-            );
+            println!("  {}: {}", rel_path.display().to_string().bold(), why.red());
         }
 
         for (path, expected) in generated {
