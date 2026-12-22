@@ -2641,7 +2641,7 @@ fn test_check_status_diff_and_gitignore_respect_exclude() {
     run(root, &["check"]).success();
     run(root, &["diff"])
         .success()
-        .stdout(predicate::str::contains("All configs in sync"));
+        .stdout(predicate::str::contains("No other tool to compare"));
     run(root, &["status"])
         .success()
         .stdout(predicate::str::contains("Excluded"));
@@ -6960,4 +6960,63 @@ fn test_migrate_keeps_agents_the_output_cannot_hold() {
             .unwrap()
             .contains("Review the diff.")
     );
+}
+
+// ===== A command that compared nothing never says "in sync" =====
+
+#[test]
+fn test_check_fails_on_a_source_that_reads_back_empty() {
+    // An emptied CLAUDE.md left stale instructions in every other tool, and
+    // `check` passed: a CI gate never saw it.
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".claude")).unwrap();
+    fs::create_dir_all(root.join(".cursor")).unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"claude\"\n").unwrap();
+    fs::write(root.join("CLAUDE.md"), "Use tabs.\n").unwrap();
+    run(root, &["sync"]).success();
+    fs::write(root.join("CLAUDE.md"), "").unwrap();
+
+    run(root, &["check"])
+        .failure()
+        .stderr(predicate::str::contains("nothing was checked"))
+        .stdout(predicate::str::contains("in sync").not());
+    run(root, &["diff"])
+        .success()
+        .stderr(predicate::str::contains("nothing to sync"))
+        .stdout(predicate::str::contains("in sync").not());
+}
+
+#[test]
+fn test_no_other_tool_is_not_reported_as_in_sync() {
+    let dir = create_project("# Instructions\nHello.\n");
+    let root = dir.path();
+    for command in ["check", "diff", "sync"] {
+        run(root, &[command])
+            .success()
+            .stdout(predicate::str::contains("in sync").not())
+            .stdout(predicate::str::contains("No other tool"));
+    }
+}
+
+#[test]
+fn test_check_names_what_it_compared() {
+    let dir = create_project_with_tools("# Instructions\nHello.\n", &["grok", "kiro"]);
+    let root = dir.path();
+    fs::write(root.join(".conformerc.toml"), "exclude = [\"kiro\"]\n").unwrap();
+    run(root, &["sync"]).success();
+    run(root, &["check"])
+        .success()
+        .stdout(predicate::str::contains(
+            "All configs in sync (Grok Build).",
+        ));
+}
+
+#[test]
+fn test_diff_warns_about_an_unknown_tool() {
+    let dir = create_project_with_tools("# Instructions\nHello.\n", &["grok"]);
+    run(dir.path(), &["diff", "--only", "nonexistent"])
+        .success()
+        .stderr(predicate::str::contains("Unknown tool 'nonexistent'"))
+        .stdout(predicate::str::contains("in sync").not());
 }

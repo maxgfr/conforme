@@ -1406,6 +1406,34 @@ fn resolve_config(
     );
 }
 
+/// Warn about the ids given on the command line that name no tool.
+fn warn_unknown_tools<'a>(ids: impl IntoIterator<Item = &'a String>) {
+    let adapters = adapters::all_adapters();
+    let known: Vec<&str> = adapters.iter().map(|a| a.id()).collect();
+    for id in ids {
+        if !known.contains(&id.as_str()) {
+            eprintln!(
+                "{} Unknown tool '{id}'. Known tools: {}",
+                "!".yellow(),
+                known.join(", ")
+            );
+        }
+    }
+}
+
+/// What a source that reads back empty has none of.
+const NOTHING_TO_SYNC: &str =
+    "has no instructions, rules, skills, agents or MCP servers: nothing to sync";
+
+/// Say that a command had no file to compare or write, rather than that all
+/// is in sync.
+fn print_no_other_tool() {
+    println!(
+        "{} No other tool to compare: none is detected here, or `only` / `exclude` leaves them out.",
+        "!".yellow()
+    );
+}
+
 /// Run the `init` command.
 pub fn run_init(project_root: &Path, force: bool, verbose: bool) -> Result<()> {
     // Create .conformerc.toml if it doesn't exist
@@ -1560,11 +1588,7 @@ pub fn run_sync(
     // conforme does not read) would blank AGENTS.md and clean every rule,
     // skill and agent of the other tools: refuse to treat it as a config.
     if config.is_empty() {
-        eprintln!(
-            "{} {} has no instructions, rules, skills, agents or MCP servers: nothing to sync.",
-            "!".yellow(),
-            source_id
-        );
+        eprintln!("{} {source_id} {NOTHING_TO_SYNC}.", "!".yellow(),);
         return Ok(());
     }
 
@@ -1585,20 +1609,7 @@ pub fn run_sync(
             .map(String::as_str),
     )?;
 
-    // Warn about unknown tool names
-    if let Some(ref only_list) = effective_only {
-        let known_ids: Vec<&str> = adapters.iter().map(|a| a.id()).collect();
-        for o in only_list {
-            if !known_ids.contains(&o.as_str()) {
-                eprintln!(
-                    "{} Unknown tool '{}'. Known tools: {}",
-                    "!".yellow(),
-                    o,
-                    known_ids.join(", ")
-                );
-            }
-        }
-    }
+    warn_unknown_tools(effective_only.iter().flatten());
 
     // Determine if we should clean orphans
     let should_clean = !no_clean && project_cfg.clean;
@@ -1624,6 +1635,7 @@ pub fn run_sync(
     // One tool that cannot be synced (an unparsable settings file) does not
     // stop the others; the command fails at the end.
     let mut failed = Vec::new();
+    let mut any_output = !targets.is_empty();
     for adapter in targets {
         // Warn about capability loss
         warn_capability_loss(
@@ -1663,6 +1675,7 @@ pub fn run_sync(
     if let Some((agents_path, agents_content)) =
         generated_agents_md(project_root, &source_id, &project_cfg, &config)
     {
+        any_output = true;
         if dry_run {
             preview_files(
                 project_root,
@@ -1701,7 +1714,9 @@ pub fn run_sync(
         warn_codex_instruction_budget(project_root);
     }
 
-    if !dry_run && !any_written {
+    if !any_output {
+        print_no_other_tool();
+    } else if !dry_run && !any_written {
         println!("{} All configs already in sync.", "=".green());
     }
 
@@ -1899,7 +1914,6 @@ pub fn run_remove(project_root: &Path, tools: &[String], verbose: bool) -> Resul
     let (config, source_id) = resolve_config(project_root, None, &project_cfg, verbose)?;
 
     let adapters = adapters::all_adapters();
-    let known_ids: Vec<&str> = adapters.iter().map(|a| a.id()).collect();
 
     // A file the source or another tool that stays also generates is never
     // removed: `.agents/skills/` belongs to Codex and Zed at once. Nor is
@@ -1936,16 +1950,7 @@ pub fn run_remove(project_root: &Path, tools: &[String], verbose: bool) -> Resul
         kept.extend(generated.into_iter().map(|(path, _)| path));
     }
 
-    for tool in tools {
-        if !known_ids.contains(&tool.as_str()) {
-            eprintln!(
-                "{} Unknown tool '{}'. Known tools: {}",
-                "!".yellow(),
-                tool,
-                known_ids.join(", ")
-            );
-        }
-    }
+    warn_unknown_tools(tools);
 
     let mut any_removed = false;
     // A file reached through a symbolic link (`.cursor/skills ->
@@ -2144,13 +2149,13 @@ pub fn run_check(project_root: &Path, from: Option<&str>, verbose: bool) -> Resu
     let adapters = adapters::all_adapters();
     let mut out_of_sync = Vec::new();
     let source_files = source_files_for(project_root, &source_id, &config);
-    // An empty source makes sync stop without writing anything: nothing to
-    // compare either.
-    let targets = if config.is_empty() {
-        Vec::new()
-    } else {
-        selected_targets(&adapters, project_root, &source_id, None, &project_cfg)
-    };
+    // An empty source makes sync stop without writing anything: there is
+    // nothing to compare, and what the other tools hold is stale.
+    if config.is_empty() {
+        bail!("{source_id} {NOTHING_TO_SYNC}, so nothing was checked.");
+    }
+    let targets = selected_targets(&adapters, project_root, &source_id, None, &project_cfg);
+    let mut compared: Vec<String> = targets.iter().map(|a| a.name().to_string()).collect();
     warn_agents_md_readers_without_agents_md(project_root, &source_id, &targets, &config)?;
     let held = &Held::default();
 
@@ -2176,19 +2181,23 @@ pub fn run_check(project_root: &Path, from: Option<&str>, verbose: bool) -> Resu
 
     // The AGENTS.md sync generates is an output like any other: Codex,
     // OpenCode, DeepSeek, Vibe and Kilo read it.
-    if !config.is_empty() {
-        if let Some(agents_md) =
-            generated_agents_md(project_root, &source_id, &project_cfg, &config)
-        {
-            let diffs = differing_files(&[agents_md])?;
-            if !diffs.is_empty() {
-                out_of_sync.push(("AGENTS.md".to_string(), diffs));
-            }
+    if let Some(agents_md) = generated_agents_md(project_root, &source_id, &project_cfg, &config) {
+        compared.push("AGENTS.md".to_string());
+        let diffs = differing_files(&[agents_md])?;
+        if !diffs.is_empty() {
+            out_of_sync.push(("AGENTS.md".to_string(), diffs));
         }
     }
 
-    if out_of_sync.is_empty() {
-        println!("{} All configs in sync.", "+".green());
+    if compared.is_empty() {
+        print_no_other_tool();
+        Ok(())
+    } else if out_of_sync.is_empty() {
+        println!(
+            "{} All configs in sync ({}).",
+            "+".green(),
+            compared.join(", ")
+        );
         Ok(())
     } else {
         println!("{} Configs out of sync:", "x".red());
@@ -2373,6 +2382,7 @@ pub fn run_diff(
 ) -> Result<()> {
     let project_cfg = ProjectConfig::load(project_root)?;
     check_renamed_ids(only.into_iter().flatten().map(String::as_str))?;
+    warn_unknown_tools(only.into_iter().flatten());
     let (config, source_id) = checked_source(project_root, from, &project_cfg, verbose)?;
 
     let adapters = adapters::all_adapters();
@@ -2437,7 +2447,11 @@ pub fn run_diff(
         }
     }
 
-    if !any_diff {
+    if config.is_empty() {
+        eprintln!("{} {source_id} {NOTHING_TO_SYNC}.", "!".yellow());
+    } else if outputs.is_empty() {
+        print_no_other_tool();
+    } else if !any_diff {
         println!("{} All configs in sync.", "+".green());
     }
 
