@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
 use crate::adapters::{AiToolAdapter, ManagedDir};
@@ -193,9 +193,8 @@ fn merge_codex_plugins_toml(
     listed: &[(String, bool)],
     owned: &[String],
 ) -> Result<String> {
-    let mut document: toml_edit::DocumentMut = config_text.parse().map_err(|e| {
-        anyhow::anyhow!("failed to parse .codex/config.toml, nothing was changed: {e}")
-    })?;
+    let mut document = crate::redact::toml_document(config_text)
+        .context("failed to parse .codex/config.toml, nothing was changed")?;
     let suffix = format!("@{marketplace}");
     let stale: Vec<String> = document
         .get("plugins")
@@ -534,7 +533,8 @@ impl AiToolAdapter for CodexAdapter {
             bundles.push(match add {
                 Some(argument) => format!(
                     "marketplace {market}: Codex installs its plugins once each user adds it, \
-                     with `codex plugin marketplace add {argument}`"
+                     with `codex plugin marketplace add {}`",
+                    crate::redact::text(&argument)
                 ),
                 None => format!(
                     "marketplace {market}: Codex installs its plugins once each user adds it \

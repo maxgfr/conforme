@@ -231,3 +231,108 @@ fn test_remove_deletes_what_sync_wrote_and_keeps_what_was_edited() {
     assert_eq!(read(root, "CLAUDE.md"), "Source.\n\nMy own note.\n");
     assert!(!root.join(".claude").exists());
 }
+
+// ===== Secrets in what is printed =====
+
+const SECRET: &str = "fakeValue123";
+
+fn shows_no_secret(root: &Path, args: &[&str]) -> String {
+    let output = Command::cargo_bin("conforme")
+        .unwrap()
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!shown.contains(SECRET), "{args:?}: {shown}");
+    shown
+}
+
+#[test]
+fn test_previews_hide_secrets() {
+    let server = |fields: &str| format!("{{\"mcpServers\": {{\"api\": {{{fields}}}}}}}\n");
+    for fields in [
+        r#""command": "npx", "env": {"API_KEY": "fakeValue123"}"#,
+        r#""command": "npx", "args": ["--token", "fakeValue123="]"#,
+        r#""command": "npx", "args": ["--api-key=fakeValue123"]"#,
+        r#""command": "npx", "env": {"DB": "postgres://me:fakeValue123@h/db"}"#,
+        r#""type": "http", "url": "https://h.dev/mcp?token=fakeValue123""#,
+        r#""type": "http", "url": "https://h.dev", "headers": {"Authorization": "Bearer fakeValue123"}"#,
+    ] {
+        let dir = project(&[
+            ("CLAUDE.md", "Hello.\n"),
+            (".mcp.json", &server(fields)),
+            (".cursor/mcp.json", "{}\n"),
+            (".codex/config.toml", "model = \"x\"\n"),
+            (".vibe/config.toml", "model = \"x\"\n"),
+            (".gemini/settings.json", "{}\n"),
+            (".opencode/opencode.json", "{}\n"),
+            (".zed/settings.json", "{}\n"),
+        ]);
+        for args in [
+            &["diff", "--from", "claude"][..],
+            &["sync", "--from", "claude", "--dry-run"],
+        ] {
+            let shown = shows_no_secret(dir.path(), args);
+            assert!(shown.contains("<redacted>"), "{args:?} {fields}: {shown}");
+            assert!(shown.contains("\"api\""), "{shown}");
+        }
+    }
+}
+
+#[test]
+fn test_diff_hides_a_secret_only_the_target_holds() {
+    let dir = project(&[
+        ("CLAUDE.md", "Hello.\n"),
+        (
+            ".mcp.json",
+            "{\"mcpServers\": {\"api\": {\"command\": \"npx\"}}}\n",
+        ),
+        (
+            ".cursor/mcp.json",
+            "{\"mcpServers\": {\"old\": {\"command\": \"npx\", \"env\": {\"TOKEN\": \"fakeValue123\"}}}}\n",
+        ),
+    ]);
+    let shown = shows_no_secret(dir.path(), &["diff", "--from", "claude"]);
+    assert!(shown.contains("<redacted>"), "{shown}");
+}
+
+#[test]
+fn test_errors_and_warnings_hide_secrets() {
+    // A TOML error quotes the line it stops at.
+    let broken = "[mcp_servers.api.env]\nAPI_KEY = \"fakeValue123\n";
+    for file in [".codex/config.toml", ".vibe/config.toml"] {
+        let dir = project(&[
+            (
+                "AGENTS.md",
+                "Hello.\n\n## MCP: api\n<!-- command: npx -->\n",
+            ),
+            (file, broken),
+        ]);
+        let shown = shows_no_secret(dir.path(), &["sync"]);
+        assert!(shown.contains("line 2"), "{shown}");
+        let source = if file.contains("codex") {
+            "codex"
+        } else {
+            "vibe"
+        };
+        let shown = shows_no_secret(dir.path(), &["sync", "--from", source]);
+        assert!(shown.contains("line 2"), "{shown}");
+    }
+    // A default a tool drops is the credential itself.
+    let dir = project(&[
+        (
+            "AGENTS.md",
+            "Hello.\n\n## MCP: api\n<!-- command: npx -->\n<!-- env: API_KEY=${API_KEY:-fakeValue123} -->\n",
+        ),
+        (".cursor/", ""),
+        (".opencode/", ""),
+    ]);
+    let shown = shows_no_secret(dir.path(), &["sync"]);
+    assert!(shown.contains("loses its default"), "{shown}");
+}

@@ -13,6 +13,7 @@ pub mod marketplaces;
 pub mod mcp;
 pub mod plugins;
 pub mod project_config;
+pub mod redact;
 pub mod skills;
 pub mod sync;
 pub mod validate;

@@ -85,7 +85,10 @@ fn parse_lenient(yaml: &str) -> Result<Fields> {
         if indented {
             match entries.last_mut() {
                 Some((_, lines)) => lines.push(line),
-                None => bail!("frontmatter line `{trimmed}` belongs to no key"),
+                None => bail!(
+                    "frontmatter line `{}` belongs to no key",
+                    crate::redact::text(trimmed)
+                ),
             }
             continue;
         }
@@ -93,7 +96,10 @@ fn parse_lenient(yaml: &str) -> Result<Fields> {
             Some((key, _)) if !key.trim().is_empty() && !key.contains(['[', '{', '"', '\'']) => {
                 entries.push((key.trim().to_string(), vec![line]));
             }
-            _ => bail!("frontmatter line `{trimmed}` is not a `key: value` entry"),
+            _ => bail!(
+                "frontmatter line `{}` is not a `key: value` entry",
+                crate::redact::text(trimmed)
+            ),
         }
     }
     let mut fields = Fields::new();

@@ -10,6 +10,7 @@ use crate::config::NormalizedConfig;
 use crate::detect;
 use crate::markdown;
 use crate::project_config::{check_renamed_ids, ProjectConfig};
+use crate::redact::Redactor;
 use crate::validate;
 
 fn find_adapter(id: &str) -> Option<Box<dyn AiToolAdapter>> {
@@ -1851,7 +1852,7 @@ fn preview_files(project_root: &Path, files: &[(std::path::PathBuf, String)]) ->
                 println!("    {} {rel}", "unchanged".dimmed());
             } else {
                 println!("    {} {rel}", "would update".yellow());
-                print_diff(&existing, expected);
+                print_diff(path, &existing, expected);
             }
         } else {
             println!("    {} {rel}", "would create".green());
@@ -2581,7 +2582,7 @@ pub fn run_diff(
                 }
                 let rel_path = path.strip_prefix(project_root).unwrap_or(path);
                 println!("  {}:", rel_path.display().to_string().bold());
-                print_diff(&existing, expected);
+                print_diff(path, &existing, expected);
             }
         }
     }
@@ -2597,13 +2598,16 @@ pub fn run_diff(
     Ok(())
 }
 
-/// Print a unified diff between two strings.
-fn print_diff(old: &str, new: &str) {
+/// Print a unified diff between two versions of a file, without the secrets
+/// they hold (see [`Redactor`]).
+fn print_diff(path: &Path, old: &str, new: &str) {
+    let redactor = Redactor::new(path, &[old, new]);
     let diff = TextDiff::from_lines(old, new);
     for change in diff.iter_all_changes() {
+        let line = redactor.line(&change.to_string());
         match change.tag() {
-            ChangeTag::Delete => print!("    {}", format!("-{change}").red()),
-            ChangeTag::Insert => print!("    {}", format!("+{change}").green()),
+            ChangeTag::Delete => print!("    {}", format!("-{line}").red()),
+            ChangeTag::Insert => print!("    {}", format!("+{line}").green()),
             ChangeTag::Equal => {}
         }
     }

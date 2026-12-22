@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -989,7 +989,8 @@ pub(crate) fn read_vibe_agents_in(
         .collect();
     paths.sort();
     for path in paths {
-        let value: toml::Value = crate::config::read_text(&path)?.parse()?;
+        let value = crate::redact::toml_table(&crate::config::read_text(&path)?)
+            .with_context(|| format!("failed to parse {}", path.display()))?;
         let text = |key: &str| {
             value
                 .get(key)

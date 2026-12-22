@@ -13,7 +13,7 @@
 //! (`codex plugin marketplace add`), since Codex clones no marketplace a
 //! project names.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -213,9 +213,8 @@ pub fn merge_codex_refs_toml(
     if refs.is_empty() {
         return Ok(config_text.to_string());
     }
-    let mut document: toml_edit::DocumentMut = config_text.parse().map_err(|e| {
-        anyhow::anyhow!("failed to parse .codex/config.toml, nothing was changed: {e}")
-    })?;
+    let mut document = crate::redact::toml_document(config_text)
+        .context("failed to parse .codex/config.toml, nothing was changed")?;
     if document.get("plugins").is_none() {
         let mut table = toml_edit::Table::new();
         table.set_implicit(true);

@@ -100,6 +100,12 @@ def lists(text, yaml):
 def secret_args(entries):
     previous = ""
     for number, (at, arg) in enumerate(entries, 1):
+        # The argument after `--token` is its value whatever it holds: a base64
+        # token ends with `=`, a password may contain one.
+        if is_secret_option(previous) and is_clear(arg):
+            yield at, previous
+            previous = ""
+            continue
         name, equals, rest = arg.partition("=")
         named = bool(equals and name and not re.search(r"[\s/:?]", name))
         option, value = (name, rest) if named else (previous, arg)

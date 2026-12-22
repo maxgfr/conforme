@@ -123,6 +123,22 @@ fn test_secrets_finds_a_literal_in_every_format_without_printing_it() {
             "{\"args\": [\"https://h.dev/mcp?token=sk-9999\"]}\n",
             1,
         ),
+        // A base64 token ends with `=`, and a password may hold one.
+        (
+            ".mcp.json",
+            "{\"args\": [\"--token\", \"sk-9999ZGVtbzEyMzQ=\"]}\n",
+            1,
+        ),
+        (
+            ".codex/config.toml",
+            "[mcp_servers.a]\nargs = [\"--password\", \"sk-9999=word\"]\n",
+            2,
+        ),
+        (
+            ".continue/config.yaml",
+            "mcpServers:\n  - name: a\n    args:\n      - --token\n      - sk-9999ZGVtbw==\n",
+            5,
+        ),
     ] {
         secrets(&[(path, text)])
             .code(1)

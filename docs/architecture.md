@@ -96,6 +96,9 @@ src/
   detect.rs         — Tool detection (which tools present in project)
   json_settings.rs  — JSONC-safe merge of conforme's keys into user-owned JSON settings files
                        (in-place edit keeps comments; unparsable file is refused, never overwritten;
+  redact.rs         — Hides credentials in what is printed: Redactor finds them in the versions of a file a preview
+                       compares (JSON, TOML, YAML, AGENTS.md MCP sections, prose), text() in one message; toml_document /
+                       toml_table parse TOML with an error that names the line without quoting it
                        merge_server_entries keeps per-server keys conforme does not own;
                        is_expressible_server: an entry with neither `command` nor `url`/`httpUrl`/`serverUrl`,
                        or a Claude `type: "sdk"` one, is skipped on read and kept untouched on write

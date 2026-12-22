@@ -589,7 +589,7 @@ Run `cargo test && cargo clippy --all-targets -- -D warnings`, bump version in C
 }
 ```
 
-Every target tool gets this server in its own file, and those files are usually committed: keep secrets in environment variables (`${GITHUB_TOKEN}`), which conforme rewrites to each tool's syntax, never as literal values (`sync` and `check` warn about one, in `args` too).
+Every target tool gets this server in its own file, and those files are usually committed: keep secrets in environment variables (`${GITHUB_TOKEN}`), which conforme rewrites to each tool's syntax, never as literal values (`sync` and `check` warn about one, in `args` too). `diff` and `sync --dry-run` print `<redacted>` in its place.
 
 **Setup with pre-commit hook:**
 

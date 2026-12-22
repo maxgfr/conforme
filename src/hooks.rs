@@ -8,7 +8,7 @@
 //! another tool is only as safe as its script's handling of that payload: the
 //! tools that get a translated hook warn about it.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 
 use crate::config::NormalizedHook;
@@ -502,7 +502,7 @@ pub fn vibe_toml(hooks: &[NormalizedHook], owner: &str) -> (Option<String>, Vec<
 
 /// The hooks of a Vibe `hooks.toml`.
 pub fn read_vibe(text: &str) -> Result<Vec<NormalizedHook>> {
-    let table: toml::Table = text.parse()?;
+    let table = crate::redact::toml_table(text)?;
     let mut out = Vec::new();
     for hook in table
         .get("hooks")
@@ -824,9 +824,8 @@ pub fn merge_vibe_project_toml(
     existing: &str,
     hooks: &[NormalizedHook],
 ) -> Result<(String, Vec<String>)> {
-    let mut document: toml_edit::DocumentMut = existing.parse().map_err(|e| {
-        anyhow::anyhow!("failed to parse .vibe/hooks.toml, nothing was changed: {e}")
-    })?;
+    let mut document = crate::redact::toml_document(existing)
+        .context("failed to parse .vibe/hooks.toml, nothing was changed")?;
     let prefixed: Vec<NormalizedHook> = hooks
         .iter()
         .map(|h| NormalizedHook {

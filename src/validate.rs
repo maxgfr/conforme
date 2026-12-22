@@ -95,10 +95,8 @@ pub fn literal_secrets(config: &NormalizedConfig) -> Vec<String> {
             .map(|(k, v)| ("header", k, v))
             .chain(server.env.iter().map(|(k, v)| ("env", k, v)));
         for (kind, name, value) in entries {
-            let lower = name.to_ascii_lowercase();
-            let secret_name = SECRET_NAME_PARTS.iter().any(|part| lower.contains(part));
             let is_reference = value.contains("${") || value.contains("{env:");
-            if secret_name && !is_reference && !value.trim().is_empty() {
+            if is_secret_name(name) && !is_reference && !value.trim().is_empty() {
                 found.push(format!(
                     "MCP server '{}': {kind} '{name}' holds a literal value; it is copied into every \
                      tool's (usually committed) config, reference an environment variable instead (${{VAR}})",
@@ -107,7 +105,7 @@ pub fn literal_secrets(config: &NormalizedConfig) -> Vec<String> {
             }
         }
         if let McpTransport::Stdio { args, .. } = &server.transport {
-            for arg in secret_args(args) {
+            for (arg, _) in secret_args(args) {
                 found.push(format!(
                     "MCP server '{}': argument {arg} holds a literal value; it is copied into every \
                      tool's (usually committed) config, reference an environment variable instead (${{VAR}})",
@@ -169,7 +167,23 @@ const TOKEN_STARTS: &[&str] = &[
     "pypi-",
 ];
 
-fn is_secret_option(name: &str) -> bool {
+/// Whether `value` is a token as vendors issue them ([`TOKEN_STARTS`]).
+pub(crate) fn is_vendor_token(value: &str) -> bool {
+    TOKEN_STARTS.iter().any(|start| value.starts_with(start))
+        && value.len() >= 20
+        && value.contains(|c: char| c.is_ascii_digit())
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+}
+
+/// Whether a header's or variable's name says it holds a credential.
+pub(crate) fn is_secret_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SECRET_NAME_PARTS.iter().any(|part| lower.contains(part))
+}
+
+pub(crate) fn is_secret_option(name: &str) -> bool {
     let lower = name
         .trim_start_matches('-')
         .replace('_', "-")
@@ -184,7 +198,7 @@ fn is_secret_option(name: &str) -> bool {
 
 /// Whether the value of a secret option is the secret itself: not a reference,
 /// a placeholder, a path or an address to read it from, nor a plain setting.
-fn is_clear_secret(value: &str) -> bool {
+pub(crate) fn is_clear_secret(value: &str) -> bool {
     let value = value.trim().trim_matches(['"', '\'']);
     let value = ["Bearer ", "Basic ", "bearer ", "basic "]
         .iter()
@@ -227,13 +241,21 @@ fn is_clear_secret(value: &str) -> bool {
     !(value.is_empty() || reference || setting || variable || placeholder || path)
 }
 
-/// What holds a secret written in clear in a server's `args`: `--token abc`,
-/// `--api-key=abc`, `-e API_KEY=abc`, `--header "Authorization: Bearer abc"`,
-/// `https://host/mcp?token=abc`, or a token with no option at all.
-fn secret_args(args: &[String]) -> Vec<String> {
+/// What holds a secret written in clear in a server's `args`, with the secret
+/// (never to be printed): `--token abc`, `--api-key=abc`, `-e API_KEY=abc`,
+/// `--header "Authorization: Bearer abc"`, `https://host/mcp?token=abc`, or a
+/// token with no option at all.
+pub(crate) fn secret_args(args: &[String]) -> Vec<(String, String)> {
     let mut found = Vec::new();
     let mut previous = "";
     for (at, arg) in args.iter().enumerate() {
+        // The argument after `--token` is its value whatever it holds: a
+        // base64 token ends with `=`, a password may contain one.
+        if is_secret_option(previous) && is_clear_secret(arg) {
+            found.push((format!("'{previous}'"), arg.clone()));
+            previous = "";
+            continue;
+        }
         let (name, rest) = arg.split_once('=').unwrap_or(("", arg.as_str()));
         let named =
             !name.is_empty() && !name.contains(|c: char| c.is_whitespace() || "/:?".contains(c));
@@ -245,7 +267,7 @@ fn secret_args(args: &[String]) -> Vec<String> {
             ""
         };
         if is_secret_option(option) && is_clear_secret(value) {
-            found.push(format!("'{option}'"));
+            found.push((format!("'{option}'"), value.to_string()));
             continue;
         }
         let header = matches!(option, "--header" | "-H" | "--headers");
@@ -254,7 +276,7 @@ fn secret_args(args: &[String]) -> Vec<String> {
                 && is_secret_option(name.trim())
                 && is_clear_secret(value)
             {
-                found.push(format!("'{}'", name.trim()));
+                found.push((format!("'{}'", name.trim()), value.trim().to_string()));
                 continue;
             }
         }
@@ -264,22 +286,16 @@ fn secret_args(args: &[String]) -> Vec<String> {
             .flatten()
         {
             let pairs = query.1.split(['&', '#']).filter_map(|p| p.split_once('='));
-            if let Some((name, _)) = pairs
+            if let Some((name, secret)) = pairs
                 .into_iter()
                 .find(|(name, value)| is_secret_option(name) && is_clear_secret(value))
             {
-                found.push(format!("'{name}' (in a URL)"));
+                found.push((format!("'{name}' (in a URL)"), secret.to_string()));
                 continue;
             }
         }
-        if TOKEN_STARTS.iter().any(|start| value.starts_with(start))
-            && value.len() >= 20
-            && value.contains(|c: char| c.is_ascii_digit())
-            && value
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-        {
-            found.push(format!("number {}", at + 1));
+        if is_vendor_token(value) {
+            found.push((format!("number {}", at + 1), value.to_string()));
         }
     }
     found
@@ -775,6 +791,16 @@ mod tests {
             (&["--header=X-Api-Key:abc123"], "'X-Api-Key'"),
             (&["https://h.dev/mcp?a=1&token=abc123"], "'token'"),
             (&["pkg", "ghp_abcdefghij0123456789"], "number 2"),
+            // A base64 token ends with `=`, and a password may hold one.
+            (&["--token", "abc123ZGVtbzEyMzQ="], "'--token'"),
+            (&["--token", "abc123ZGVtbzEyMw=="], "'--token'"),
+            (&["--password", "abc123=word"], "'--password'"),
+            (&["--api-key=abc123ZGVtbw=="], "'--api-key'"),
+            (&["-e", "API_KEY=abc123ZGVtbw=="], "'API_KEY'"),
+            (
+                &["--header", "Authorization: Basic abc123ZGVtbw=="],
+                "'Authorization'",
+            ),
         ] {
             let found = flagged(args);
             assert_eq!(found.len(), 1, "{args:?}: {found:?}");
@@ -798,6 +824,8 @@ mod tests {
             &["run", "auth:login", "--token"],
             &["https://h.dev/mcp?token=${TOKEN}&max_tokens=5"],
             &["sk-learn-server", "@scope/token-server@1.2.3"],
+            &["-e", "API_KEY=", "-e", "GITHUB_TOKEN="],
+            &["--token", "--api-key=${KEY}", "--token", "${A}=="],
         ] {
             assert!(flagged(args).is_empty(), "{args:?}: {:?}", flagged(args));
         }

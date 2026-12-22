@@ -12,9 +12,7 @@ pub fn merge_codex_mcp_toml(existing: &str, servers: &[NormalizedMcpServer]) -> 
     let mut document = if existing.trim().is_empty() {
         DocumentMut::new()
     } else {
-        existing
-            .parse::<DocumentMut>()
-            .context("failed to parse Codex config TOML")?
+        crate::redact::toml_document(existing).context("failed to parse Codex config TOML")?
     };
 
     if !document.as_table().contains_key("mcp_servers") {
@@ -329,9 +327,7 @@ pub fn merge_vibe_mcp_toml(existing: &str, servers: &[NormalizedMcpServer]) -> R
     let mut document = if existing.trim().is_empty() {
         DocumentMut::new()
     } else {
-        existing
-            .parse::<DocumentMut>()
-            .context("failed to parse Vibe config TOML")?
+        crate::redact::toml_document(existing).context("failed to parse Vibe config TOML")?
     };
     if !document.as_table().contains_key("mcp_servers") {
         document["mcp_servers"] = Item::ArrayOfTables(toml_edit::ArrayOfTables::new());
@@ -526,7 +522,7 @@ pub fn parse_vibe_mcp_toml(content: &str) -> Result<Vec<NormalizedMcpServer>> {
     if content.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let root: toml::Value = toml::from_str(content).context("failed to parse Vibe config TOML")?;
+    let root = crate::redact::toml_table(content).context("failed to parse Vibe config TOML")?;
     let Some(entries) = root.get("mcp_servers").and_then(toml::Value::as_array) else {
         return Ok(Vec::new());
     };
@@ -636,7 +632,7 @@ pub fn parse_codex_mcp_toml(content: &str) -> Result<Vec<NormalizedMcpServer>> {
         return Ok(Vec::new());
     }
 
-    let root: toml::Value = toml::from_str(content).context("failed to parse Codex config TOML")?;
+    let root = crate::redact::toml_table(content).context("failed to parse Codex config TOML")?;
     let Some(servers_value) = root.get("mcp_servers") else {
         return Ok(Vec::new());
     };
@@ -996,7 +992,12 @@ pub(crate) fn env_ref_losses(
                         editor.push(name.to_string());
                     }
                 } else if let Some(default) = default.filter(|_| drops_defaults) {
-                    defaults.push(format!("${{{body}}} loses its default `{default}`"));
+                    // The default of a credential is one written in clear.
+                    defaults.push(if crate::validate::is_secret_name(name) {
+                        format!("${{{name}}} loses its default")
+                    } else {
+                        format!("${{{body}}} loses its default `{default}`")
+                    });
                 }
                 None
             });
