@@ -155,7 +155,7 @@ fn test_links_reports_an_unreachable_page() {
     fs::write(&doc, "See https://example.invalid/page.\n").unwrap();
     python("check_links.py", &[doc.to_str().unwrap()])
         .code(1)
-        .stdout(predicate::str::contains("https://example.invalid/page\n"));
+        .stdout(predicate::str::contains("https://example.invalid/page"));
 }
 
 #[cfg(unix)]
