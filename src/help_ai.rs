@@ -72,6 +72,7 @@ pub fn print_help_ai() {
             "Detected from .github/copilot-instructions.md or a .github/instructions/, agents/ or skills/ directory, or .github/mcp.json or .vscode/mcp.json",
             "MCP merged into .vscode/mcp.json (`servers` key, ${env:VAR} references; VS Code `inputs`/`sandbox` kept) and .github/mcp.json (`mcpServers`, read by Copilot CLI, which reads root .mcp.json instead when it exists; as a Copilot source the root file is protected; a bare-format file is read and its servers moved under `mcpServers`; the cloud agent's servers live in the repository settings on GitHub.com)",
             "Legacy SSE servers written as type \"sse\" in .vscode/mcp.json and .github/mcp.json",
+            "As a source, .copilot/skills/ and .copilot/mcp-config.json (Copilot CLI) are read last and never written",
             "Reads AGENTS.md, CLAUDE.md, and GEMINI.md natively",
         ],
     );
@@ -111,9 +112,9 @@ pub fn print_help_ai() {
         &[
             "Frontmatter: trigger (always_on|glob|model_decision|manual), description, globs (comma-separated); a rule file without a trigger is not read",
             "Skills synced to the shared .agents/skills/<name>/SKILL.md (Codex and Zed write there too)",
-            "Agents synced to .agents/agents/<name>.md (model only inherit, flash or pro; no tools field; built-in research, browser, self and image-generator never written)",
-            "MCP merged into .agents/mcp_config.json (mcpServers, no type; remote servers use serverUrl, SSE included and read back as HTTP; ${VAR} written as is, expansion unconfirmed)",
-            "Manual skills are written but warned about: Antigravity has no manual-only skill",
+            "Agents synced to .agents/agents/<name>.md (model only inherit, flash, pro or flash_lite; no tools field; built-in research, browser, self and image-generator never written)",
+            "MCP merged into .agents/mcp_config.json (mcpServers, no type; remote servers use serverUrl, SSE included and read back as HTTP; ${VAR} written as is, not expanded by Antigravity)",
+            "Manual skills are written with disable-model-invocation: true, which Antigravity honours",
         ],
     );
     println!();

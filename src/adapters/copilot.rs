@@ -19,6 +19,28 @@ fn settings_path(project_root: &Path) -> std::path::PathBuf {
         .join("settings.json")
 }
 
+/// The skills of `.copilot/skills/` the CLI adds to those of `.github/skills/`
+/// ("Load project skills from `.copilot/skills/` and MCP servers from
+/// `.copilot/mcp-config.json` in trusted workspaces.", changelog 1.0.129).
+/// `.github/skills/` wins on a shared name, and nested folders are searched
+/// (checked live with 1.0.129). conforme only reads this directory.
+fn copilot_dir_skills(
+    project_root: &Path,
+    own: &[crate::config::NormalizedSkill],
+) -> Result<Vec<crate::config::NormalizedSkill>> {
+    let mut skills = crate::skills::read_skills_recursive(
+        &project_root.join(".copilot").join("skills"),
+        crate::skills::UNBOUNDED_SKILL_DEPTH,
+    )?;
+    skills.retain(|skill| !own.iter().any(|s| s.name == skill.name));
+    Ok(skills)
+}
+
+/// The CLI's lowest-priority project MCP file (changelog 1.0.129), only read.
+fn copilot_dir_mcp(project_root: &Path) -> PathBuf {
+    project_root.join(".copilot").join("mcp-config.json")
+}
+
 /// Copilot CLI's built-in agents ("Built-in agents",
 /// https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference):
 /// a custom agent of one of these names is not offered to the model, "since
@@ -121,14 +143,21 @@ impl AiToolAdapter for CopilotAdapter {
 
     /// Copilot CLI and the native VS Code Copilot harness both read the
     /// workspace-root .mcp.json. Leave that file to Copilot when it is the
-    /// source (a Claude Code target must not overwrite it).
+    /// source (a Claude Code target must not overwrite it). The CLI's
+    /// `.copilot/` skills and MCP file are read too, and never written.
     fn source_files(&self, project_root: &Path) -> Vec<PathBuf> {
-        let root_mcp = project_root.join(".mcp.json");
-        if root_mcp.is_file() {
-            vec![root_mcp]
-        } else {
-            Vec::new()
+        let mut files: Vec<PathBuf> = [
+            project_root.join(".mcp.json"),
+            copilot_dir_mcp(project_root),
+        ]
+        .into_iter()
+        .filter(|path| path.is_file())
+        .collect();
+        let skills = project_root.join(".copilot").join("skills");
+        if skills.is_dir() {
+            files.push(skills);
         }
+        files
     }
 
     fn managed_directories(&self, project_root: &Path) -> Vec<ManagedDir> {
@@ -204,8 +233,9 @@ impl AiToolAdapter for CopilotAdapter {
 
         // Read skills from .github/skills/<name>/SKILL.md. `.github/prompts/`
         // holds VS Code prompt files, a separate feature, and is never read.
-        let skills =
+        let mut skills =
             crate::skills::read_skills_from_dir(&project_root.join(".github").join("skills"))?;
+        skills.extend(copilot_dir_skills(project_root, &skills)?);
 
         // Read subagents (.github/agents/<name>.agent.md); Copilot CLI also
         // discovers them in sub-directories.
@@ -240,6 +270,18 @@ impl AiToolAdapter for CopilotAdapter {
         let cli_path = project_root.join(".github").join("mcp.json");
         if !has_root_mcp && cli_path.exists() {
             let content = crate::config::read_text(&cli_path)?;
+            for server in crate::mcp::parse_mcp_json_or_bare(&content)? {
+                if !mcp_servers.iter().any(|s| s.name == server.name) {
+                    mcp_servers.push(server);
+                }
+            }
+        }
+
+        // Merged below whichever of the two files above the CLI uses
+        // (checked live with 1.0.129).
+        let copilot_path = copilot_dir_mcp(project_root);
+        if copilot_path.is_file() {
+            let content = crate::config::read_text(&copilot_path)?;
             for server in crate::mcp::parse_mcp_json_or_bare(&content)? {
                 if !mcp_servers.iter().any(|s| s.name == server.name) {
                     mcp_servers.push(server);
@@ -704,6 +746,85 @@ mod tests {
             }
         );
         assert!(adapter.source_files(root).is_empty());
+    }
+
+    /// Copilot CLI 1.0.129: "Load project skills from `.copilot/skills/` and
+    /// MCP servers from `.copilot/mcp-config.json` in trusted workspaces."
+    #[test]
+    fn test_copilot_dir_skills_and_mcp_are_read_last_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let write = |rel: &str, content: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        };
+        let skill = |name: &str, body: &str| {
+            format!("---\nname: {name}\ndescription: {name}\n---\n\n{body}\n")
+        };
+        write(".github/skills/shared/SKILL.md", &skill("shared", "github"));
+        write(
+            ".copilot/skills/shared/SKILL.md",
+            &skill("shared", "copilot"),
+        );
+        write(
+            ".copilot/skills/team/deploy/SKILL.md",
+            &skill("deploy", "Deploy."),
+        );
+        write(
+            ".github/mcp.json",
+            r#"{"mcpServers": {"both": {"command": "github"}}}"#,
+        );
+        let copilot_mcp =
+            r#"{"mcpServers": {"both": {"command": "copilot"}, "extra": {"command": "extra"}}}"#;
+        write(".copilot/mcp-config.json", copilot_mcp);
+
+        let read = CopilotAdapter.read(root).unwrap();
+        let skills: Vec<(&str, &str)> = read
+            .skills
+            .iter()
+            .map(|s| (s.name.as_str(), s.content.trim()))
+            .collect();
+        assert_eq!(skills, [("shared", "github"), ("deploy", "Deploy.")]);
+        let servers: Vec<(&str, &McpTransport)> = read
+            .mcp_servers
+            .iter()
+            .map(|s| (s.name.as_str(), &s.transport))
+            .collect();
+        let stdio = |command: &str| McpTransport::Stdio {
+            command: command.to_string(),
+            args: vec![],
+        };
+        assert_eq!(
+            servers,
+            [("both", &stdio("github")), ("extra", &stdio("extra"))]
+        );
+        assert_eq!(
+            CopilotAdapter.source_files(root),
+            vec![
+                root.join(".copilot/mcp-config.json"),
+                root.join(".copilot/skills")
+            ]
+        );
+
+        // Synced twice to another tool: the user's `.copilot/` files are left
+        // as they are.
+        write(".conformerc.toml", "source = \"copilot\"\n");
+        std::fs::create_dir_all(root.join(".claude")).unwrap();
+        let only = vec!["claude".to_string()];
+        crate::sync::run_sync(root, false, Some(&only), None, false, false).unwrap();
+        assert!(root.join(".claude/skills/deploy/SKILL.md").is_file());
+        crate::sync::run_sync(root, false, Some(&only), None, false, false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join(".copilot/mcp-config.json")).unwrap(),
+            copilot_mcp
+        );
+        assert!(root.join(".copilot/skills/team/deploy/SKILL.md").is_file());
+        assert!(root.join(".copilot/skills/shared/SKILL.md").is_file());
+        let managed = CopilotAdapter.managed_directories(root);
+        assert!(managed
+            .iter()
+            .all(|d| !d.path.starts_with(root.join(".copilot"))));
     }
 
     #[test]

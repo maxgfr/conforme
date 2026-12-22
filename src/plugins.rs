@@ -841,9 +841,41 @@ fn codex_hook_declarations(bundle: &Path) -> (Vec<PathBuf>, Vec<serde_json::Valu
     (files, inline)
 }
 
+/// The Agent Plugins release a manifest declares in its `$schema`
+/// (`https://agent-plugins.org/schemas/1.1.0/plugin.schema.json` is `1.1.0`).
+/// Antigravity then reads the portable `mcp.json` and `hooks.json` instead of
+/// its native files (https://antigravity.google/docs/build-plugins).
+fn portable_release(manifest: &serde_json::Value) -> Option<&str> {
+    manifest
+        .get("$schema")?
+        .as_str()?
+        .strip_prefix("https://agent-plugins.org/schemas/")?
+        .split('/')
+        .next()
+}
+
+/// The MCP servers a portable bundle's Antigravity overlay
+/// (`com.google.antigravity/mcp_config.json`) turns off.
+fn overlay_disabled_servers(bundle: &Path) -> HashSet<String> {
+    crate::config::read_text(&join_rel(bundle, "com.google.antigravity/mcp_config.json"))
+        .ok()
+        .and_then(|text| crate::json_settings::parse_jsonc(&text).ok())
+        .and_then(|doc| doc.get("mcpServers")?.as_object().cloned())
+        .into_iter()
+        .flatten()
+        .filter(|(_, server)| server.get("disabled") == Some(&serde_json::Value::Bool(true)))
+        .map(|(name, _)| name)
+        .collect()
+}
+
 /// The hooks of a bundle, in its format; a hooks file that does not parse is
-/// one the tool skips.
-fn read_bundle_hooks(bundle: &Path, format: BundleFormat) -> Vec<crate::config::NormalizedHook> {
+/// one the tool skips. `portable` is the Agent Plugins release of an
+/// Antigravity bundle, if it declares one ([`portable_release`]).
+fn read_bundle_hooks(
+    bundle: &Path,
+    format: BundleFormat,
+    portable: Option<&str>,
+) -> Vec<crate::config::NormalizedHook> {
     let json = |rel: &str| {
         crate::config::read_text(&join_rel(bundle, rel))
             .ok()
@@ -860,6 +892,11 @@ fn read_bundle_hooks(bundle: &Path, format: BundleFormat) -> Vec<crate::config::
                 .and_then(|text| crate::hooks::read_vibe(&text).ok())
                 .unwrap_or_default()
         }
+        // Agent Plugins 1.0.0 has no hooks.
+        BundleFormat::Antigravity if portable == Some("1.0.0") => Vec::new(),
+        BundleFormat::Antigravity if portable.is_some() => json("hooks.json")
+            .map(|doc| crate::hooks::read_portable(&doc))
+            .unwrap_or_default(),
         BundleFormat::Antigravity => json("hooks.json")
             .map(|doc| crate::hooks::read_antigravity(&doc))
             .unwrap_or_default()
@@ -997,6 +1034,9 @@ pub fn read_plugins(
             ..Default::default()
         };
         plugin.skills = crate::skills::read_skills_from_dir(&bundle.join("skills"))?;
+        let portable = (shape.format == BundleFormat::Antigravity)
+            .then(|| portable_release(&manifest))
+            .flatten();
         let mcp_file = match shape.format {
             BundleFormat::Claude => {
                 let commands = crate::adapters::claude::read_commands_in(
@@ -1038,10 +1078,14 @@ pub fn read_plugins(
                     plugin.instructions =
                         crate::config::read_text(&instructions)?.trim().to_string();
                 }
-                Some((
-                    bundle.join("mcp_config.json"),
-                    &crate::mcp::ANTIGRAVITY_SHAPE,
-                ))
+                if portable.is_some() {
+                    Some((bundle.join("mcp.json"), &crate::mcp::AGENT_PLUGINS_SHAPE))
+                } else {
+                    Some((
+                        bundle.join("mcp_config.json"),
+                        &crate::mcp::ANTIGRAVITY_SHAPE,
+                    ))
+                }
             }
         };
         if let Some((path, server_shape)) = mcp_file.filter(|(path, _)| path.is_file()) {
@@ -1050,7 +1094,11 @@ pub fn read_plugins(
                 shape.format,
             );
         }
-        plugin.hooks = read_bundle_hooks(&bundle, shape.format);
+        if portable.is_some() {
+            let disabled = overlay_disabled_servers(&bundle);
+            plugin.mcp_servers.retain(|s| !disabled.contains(&s.name));
+        }
+        plugin.hooks = read_bundle_hooks(&bundle, shape.format, portable);
         let mut components: Vec<PathBuf> = shape
             .component_paths()
             .iter()
@@ -1058,6 +1106,10 @@ pub fn read_plugins(
             .collect();
         if shape.format == BundleFormat::Codex {
             components.extend(codex_hook_declarations(&bundle).0);
+        }
+        if portable.is_some() {
+            components.push(bundle.join("mcp.json"));
+            components.push(bundle.join("com.google.antigravity"));
         }
         for path in files_under(&bundle)? {
             let is_component = components.iter().any(|c| path.starts_with(c));
@@ -1465,6 +1517,82 @@ mod tests {
 
         std::fs::write(bundle.join("rules/AGENTS.md"), "From AGENTS.md.\n").unwrap();
         assert_eq!(read(tmp.path())[0].instructions, "From AGENTS.md.");
+    }
+
+    /// Antigravity reads a bundle whose manifest declares an Agent Plugins
+    /// `$schema` through the portable `mcp.json` and `hooks.json`, not its
+    /// native files (https://antigravity.google/docs/build-plugins).
+    #[test]
+    fn test_antigravity_reads_a_portable_agent_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bundle = tmp.path().join(".agents/plugins/kit");
+        std::fs::create_dir_all(bundle.join("com.google.antigravity")).unwrap();
+        let write = |rel: &str, doc: serde_json::Value| {
+            std::fs::write(join_rel(&bundle, rel), doc.to_string()).unwrap();
+        };
+        let manifest = |release: &str| {
+            serde_json::json!({
+                "$schema": format!("https://agent-plugins.org/schemas/{release}/plugin.schema.json"),
+                "name": "kit",
+            })
+        };
+        write("plugin.json", manifest("1.1.0"));
+        write(
+            "mcp.json",
+            serde_json::json!({ "mcpServers": {
+                "local": { "type": "stdio", "command": "./bin/server" },
+                "off": { "type": "stdio", "command": "off" },
+            }}),
+        );
+        write(
+            "com.google.antigravity/mcp_config.json",
+            serde_json::json!({ "mcpServers": { "off": { "disabled": true } } }),
+        );
+        // Ignored in a portable bundle.
+        write(
+            "mcp_config.json",
+            serde_json::json!({ "mcpServers": { "native": { "command": "native" } } }),
+        );
+        write(
+            "hooks.json",
+            serde_json::json!({
+                "$schema": "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+                "hooks": {
+                    "UserPromptSubmit": [
+                        { "command": "node", "args": ["${PLUGIN_ROOT}/check.mjs", "a b"] }
+                    ],
+                    "PreToolUse": [{ "command": "./guard.sh" }]
+                }
+            }),
+        );
+        let read = || {
+            read_plugins(tmp.path(), &ANTIGRAVITY_PLUGINS, &|_| None)
+                .unwrap()
+                .remove(0)
+        };
+        let plugin = read();
+        let servers: Vec<&str> = plugin.mcp_servers.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(servers, ["local"]);
+        let hooks: Vec<(&str, &str)> = plugin
+            .hooks
+            .iter()
+            .map(|h| (h.event.as_str(), h.command.as_str()))
+            .collect();
+        assert_eq!(
+            hooks,
+            [
+                (
+                    "UserPromptSubmit",
+                    "node \"${PLUGIN_ROOT}/check.mjs\" 'a b'"
+                ),
+                ("PreToolUse", "\"${PLUGIN_ROOT}/guard.sh\""),
+            ]
+        );
+        assert!(!plugin.files.contains_key("mcp.json"), "{:?}", plugin.files);
+
+        // Agent Plugins 1.0.0 has no hooks.
+        write("plugin.json", manifest("1.0.0"));
+        assert!(read().hooks.is_empty());
     }
 
     #[test]

@@ -63,8 +63,8 @@ fn agent_file_fields(path: &Path) -> Option<BTreeMap<String, serde_norway::Value
 }
 
 /// The `tools` value an existing `.agents/agents/<name>.md` holds. conforme
-/// cannot translate tool names into Antigravity's (they are undocumented), so
-/// the user's own restriction there is kept as written.
+/// does not translate tool names into Antigravity's (see
+/// [`generate_agents_in`]), so the user's own restriction there is kept as written.
 fn existing_agent_tools(agents_dir: &Path, name: &str) -> Option<serde_norway::Value> {
     agent_file_fields(&agents_dir.join(format!("{name}.md")))?.remove("tools")
 }
@@ -108,6 +108,13 @@ pub(crate) fn read_agents_in(agents_dir: &Path) -> Result<Vec<crate::config::Nor
     Ok(crate::skills::read_agents_from_dir(agents_dir, false)?
         .into_iter()
         .filter(|agent| !is_builtin_agent(&agent.name))
+        .map(|mut agent| {
+            // Gemini CLI's spelling of the same tier.
+            if agent.model.as_deref() == Some("flash_lite") {
+                agent.model = Some("flash-lite".to_string());
+            }
+            agent
+        })
         .collect())
 }
 
@@ -148,8 +155,10 @@ pub(crate) fn generate_agents_in(
         if let Some(model) = agent.model.as_deref().and_then(antigravity_model) {
             fields.insert("model".to_string(), serde_norway::Value::String(model));
         }
-        // Tool names are not translated (Antigravity's are undocumented);
-        // a `tools` the user wrote in the target file is kept as written.
+        // Tool names are not translated: "an unmapped or misspelled tool name
+        // in the `tools` list may cause the subagent process to hang"
+        // (https://antigravity.google/docs/subagents). A `tools` the user
+        // wrote in the target file is kept as written.
         if let Some(tools) = existing_agent_tools(agents_dir, &name) {
             fields.insert("tools".to_string(), tools);
         }
@@ -230,12 +239,6 @@ impl AiToolAdapter for AntigravityAdapter {
                      do not reliably block tool calls (Antigravity 1.5.25+)",
             ));
         }
-        for skill in config.skills.iter().filter(|s| s.manual_invocation) {
-            warnings.push(format!(
-                "Antigravity has no manual-only skills: {} can be used automatically there",
-                sanitize_name(&skill.name)
-            ));
-        }
         for agent in config.agents.iter().filter(|a| is_builtin_agent(&a.name)) {
             warnings.push(format!(
                 "agent {} is not written: a file of that name would replace Antigravity's built-in subagent",
@@ -250,7 +253,7 @@ impl AiToolAdapter for AntigravityAdapter {
             let name = sanitize_name(&agent.name);
             if existing_agent_tools(&agents_dir(project_root), &name).is_none() {
                 warnings.push(format!(
-                    "agent {name}: Antigravity's tool names are undocumented, so its tools are not \
+                    "agent {name}: Antigravity has its own tool names, so its tools are not \
                      written and it can use every tool; restrict it with `tools:` in \
                      .agents/agents/{name}.md, which sync keeps"
                 ));
@@ -839,10 +842,39 @@ mod tests {
             agents: config.agents.clone(),
             ..Default::default()
         };
+        // A manual skill needs no warning: Antigravity honours the
+        // `disable-model-invocation` conforme writes
+        // (https://antigravity.google/docs/build-plugins).
         let warnings = adapter.warnings(project.path(), &manual);
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
-        assert!(warnings[0].contains("no manual-only skills: release"));
-        assert!(warnings[1].contains("browser"));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("browser"));
+        let files = adapter.generate(project.path(), &manual).unwrap();
+        let (_, skill) = files
+            .iter()
+            .find(|(path, _)| path.ends_with(".agents/skills/release/SKILL.md"))
+            .unwrap();
+        assert!(skill.contains("disable-model-invocation: true"), "{skill}");
+    }
+
+    /// Antigravity spells Gemini CLI's `flash-lite` tier `flash_lite`
+    /// (https://antigravity.google/docs/build-plugins).
+    #[test]
+    fn test_antigravity_flash_lite_model_reads_back_as_the_gemini_alias() {
+        let project = tempfile::TempDir::new().unwrap();
+        let dir = agents_dir(project.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("triage.md"),
+            "---\nname: triage\ndescription: Triage\nmodel: flash_lite\n---\n\nTriage.\n",
+        )
+        .unwrap();
+        let read = AntigravityAdapter.read(project.path()).unwrap();
+        let model = read.agents[0].model.as_deref();
+        assert_eq!(model, Some("flash-lite"));
+        assert_eq!(crate::skills::gemini_model(model), Some("flash-lite"));
+        assert_eq!(crate::skills::copilot_model(Some("flash_lite")), None);
+        let files = generate_agents_in(&dir, &read.agents).unwrap();
+        assert!(files[0].1.contains("model: flash_lite"), "{}", files[0].1);
     }
 
     #[test]
@@ -928,7 +960,7 @@ mod tests {
             "the target file restricts its own tools"
         );
 
-        // A new agent file gets no `tools` (Antigravity's names are undocumented).
+        // A new agent file gets no `tools` (Antigravity has its own names).
         let fresh = tempfile::TempDir::new().unwrap();
         let files = adapter.generate(fresh.path(), &config).unwrap();
         let (_, content) = files
@@ -953,7 +985,7 @@ mod tests {
         assert_eq!(
             warnings,
             [
-                "agent reviewer: Antigravity's tool names are undocumented, so its tools are not \
+                "agent reviewer: Antigravity has its own tool names, so its tools are not \
               written and it can use every tool; restrict it with `tools:` in \
               .agents/agents/reviewer.md, which sync keeps"
             ],
@@ -1048,17 +1080,15 @@ mod tests {
 
     #[test]
     fn test_antigravity_model_keeps_only_its_values() {
-        for kept in ["inherit", "flash", "pro"] {
+        for kept in ["inherit", "flash", "pro", "flash_lite"] {
             assert_eq!(antigravity_model(kept).as_deref(), Some(kept));
         }
-        for dropped in [
-            "sonnet",
-            "opus",
-            "gpt-4o",
-            "gemini-2.5-pro",
-            "flash-lite",
-            "",
-        ] {
+        // Gemini CLI's spelling, which Antigravity's loader refuses.
+        assert_eq!(
+            antigravity_model("flash-lite").as_deref(),
+            Some("flash_lite")
+        );
+        for dropped in ["sonnet", "opus", "gpt-4o", "gemini-2.5-pro", ""] {
             assert_eq!(antigravity_model(dropped), None, "{dropped}");
         }
     }

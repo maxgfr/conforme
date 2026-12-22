@@ -170,7 +170,7 @@ src/
                        claude_model/gemini_model/opencode_model keep only values the tool accepts
                        (claude_model drops dotted ids such as Kiro's `claude-sonnet-4.5`;
                        gemini_model also keeps `gemma-*`); kiro_model/copilot_model/cursor_model drop
-                       another host's alias (sonnet, opus, haiku, fable, pro, flash, flash-lite) and any
+                       another host's alias (sonnet, opus, haiku, fable, pro, flash, flash-lite, flash_lite) and any
                        provider/model id, Kiro and Copilot also `inherit`
   adapters/
     mod.rs          — AiToolAdapter trait + registry + shared write_files (atomic for is_shared_file paths),
@@ -201,7 +201,7 @@ src/
                        global_rules.md (.devin/, else .windsurf/) and .windsurfrules are read into the instructions
     copilot.rs      — GitHub Copilot: .github/copilot-instructions.md (applyTo); skills at .github/skills/<name>/SKILL.md; MCP merged into .vscode/mcp.json
                        and .github/mcp.json (a bare-format file is read, and moved under mcpServers on write:
-                       server_settings_file_or_bare); root .mcp.json takes precedence over .github/mcp.json on read and is protected as a source; agents read from .github/agents/ recursively;
+                       server_settings_file_or_bare); root .mcp.json takes precedence over .github/mcp.json on read and is protected as a source; .copilot/skills/ and .copilot/mcp-config.json read last, never written; agents read from .github/agents/ recursively;
                        warns about an agent named like a Copilot CLI built-in agent;
                        detected from copilot-instructions.md, .github/{instructions,agents,skills}/, .github/mcp.json or .vscode/mcp.json
     codex.rs        — OpenAI Codex CLI: reads AGENTS.md natively; agents at .codex/agents/*.toml; warns when the
@@ -246,7 +246,7 @@ src/
     antigravity.rs  — Antigravity CLI: reads AGENTS.md (else GEMINI.md); rules in .agents/rules/*.md (top level,
                        Devin's trigger vocabulary); skills in the shared .agents/skills/; subagents in
                        .agents/agents/*.md (built-in names never written); MCP merged into .agents/mcp_config.json
-                       (`serverUrl`, no `type`); warns about `${VAR}`, SSE servers and manual skills
+                       (`serverUrl`, no `type`); warns about `${VAR}` and SSE servers
 tests/
   integration.rs    — CLI integration tests (assert_cmd + tempfile)
   roundtrip.rs      — Write→read round-trip tests for every adapter (rules, skills, agents, MCP)

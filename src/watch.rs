@@ -273,6 +273,8 @@ pub(crate) fn source_locations(id: &str) -> &'static [&'static str] {
             ".vscode/mcp.json",
             ".github/mcp.json",
             ".mcp.json",
+            ".copilot/skills",
+            ".copilot/mcp-config.json",
             ".github/copilot/settings.json",
         ],
         "codex" => &[
@@ -473,6 +475,8 @@ mod tests {
             ("kilo", ".kilo/opencode.jsonc"),
             ("copilot", ".github/mcp.json"),
             ("copilot", ".mcp.json"),
+            ("copilot", ".copilot/skills"),
+            ("copilot", ".copilot/mcp-config.json"),
             ("grok", ".grok/agents"),
             ("zed", ".cursorrules"),
             ("zed", "AGENT.md"),

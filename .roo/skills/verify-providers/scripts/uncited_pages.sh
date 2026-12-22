@@ -47,6 +47,7 @@ kiro https://kiro.dev/llms.txt
 devin https://docs.devin.ai/llms.txt
 zoocode https://docs.zoocode.dev/sitemap.xml
 vibe https://docs.mistral.ai/sitemap.xml https://docs.mistral.ai/vibe/
+antigravity https://antigravity.google/docs/llms.txt
 SITES
 echo "DeepSeek Harness has no docs index: browse its developer docs and the repository's docs/ tree."
 exit $failed

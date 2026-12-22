@@ -288,7 +288,10 @@ pub fn copilot_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>, Ve
 
 /// The hooks of a Copilot `hooks` object: flat entries under a Claude Code
 /// or Copilot event name, and Claude Code's matcher groups, which earlier
-/// conforme versions wrote there.
+/// conforme versions wrote there. An entry's `type` "Defaults to `"command"`
+/// when omitted", an explicit `bash` wins over `command`, and `exec` runs with
+/// its `args` "directly without a shell"
+/// (https://docs.github.com/en/copilot/reference/hooks-reference).
 pub fn read_copilot(hooks: &Value) -> Vec<NormalizedHook> {
     let mut out = Vec::new();
     let Some(events) = hooks.as_object() else {
@@ -306,12 +309,17 @@ pub fn read_copilot(hooks: &Value) -> Vec<NormalizedHook> {
                 out.extend(read_claude(&json!({ *event: [entry] })));
                 continue;
             }
-            if entry.get("type").and_then(Value::as_str) != Some("command") {
+            if entry.get("type").is_some_and(|t| t != "command") {
                 continue;
             }
-            let Some(command) = ["command", "bash"]
+            let Some(command) = ["bash", "command"]
                 .iter()
                 .find_map(|k| entry.get(*k).and_then(Value::as_str))
+                .map(str::to_string)
+                .or_else(|| {
+                    let program = entry.get("exec").and_then(Value::as_str)?;
+                    Some(shell_line(program, entry))
+                })
             else {
                 continue;
             };
@@ -323,7 +331,7 @@ pub fn read_copilot(hooks: &Value) -> Vec<NormalizedHook> {
                     .and_then(Value::as_str)
                     .filter(|m| !m.is_empty() && *m != "*")
                     .map(str::to_string),
-                command: command.to_string(),
+                command,
                 timeout: entry
                     .get("timeoutSec")
                     .or_else(|| entry.get("timeout"))
@@ -664,7 +672,8 @@ pub fn antigravity_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>
     )
 }
 
-/// The hooks of an Antigravity `hooks.json`, every group's.
+/// The hooks of an Antigravity `hooks.json`, every group's. A handler's `type`
+/// is optional: "Defaults to `"command"`" (https://antigravity.google/docs/hooks).
 pub fn read_antigravity(doc: &Value) -> Vec<NormalizedHook> {
     let mut out = Vec::new();
     for group in doc.as_object().into_iter().flat_map(|o| o.values()) {
@@ -691,7 +700,7 @@ pub fn read_antigravity(doc: &Value) -> Vec<NormalizedHook> {
                         None => (None, vec![entry]),
                     };
                 for handler in handlers {
-                    if handler.get("type").and_then(Value::as_str) != Some("command") {
+                    if handler.get("type").is_some_and(|t| t != "command") {
                         continue;
                     }
                     let Some(command) = handler.get("command").and_then(Value::as_str) else {
@@ -709,6 +718,98 @@ pub fn read_antigravity(doc: &Value) -> Vec<NormalizedHook> {
         }
     }
     name_hooks(&mut out);
+    out
+}
+
+/// The events of a portable Agent Plugins `hooks.json`, Claude Code's names
+/// ("Portable hooks", https://antigravity.google/docs/build-plugins).
+const PORTABLE_EVENTS: &[&str] = &[
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "Stop",
+];
+
+/// The hooks of a portable Agent Plugins 1.1.0 `hooks.json`: no matcher (a
+/// tool hook runs for every tool), and a `command` run directly with its
+/// `args`, so both become one shell command.
+pub fn read_portable(doc: &Value) -> Vec<NormalizedHook> {
+    let mut out = Vec::new();
+    for event in PORTABLE_EVENTS {
+        for handler in doc
+            .get("hooks")
+            .and_then(|hooks| hooks.get(*event))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(command) = handler.get("command").and_then(Value::as_str) else {
+                continue;
+            };
+            let command = match command.strip_prefix("./") {
+                Some(rest) => format!("${{PLUGIN_ROOT}}/{rest}"),
+                None => command.to_string(),
+            };
+            out.push(NormalizedHook {
+                name: String::new(),
+                event: event.to_string(),
+                matcher: None,
+                command: shell_line(&command, handler),
+                timeout: None,
+            });
+        }
+    }
+    name_hooks(&mut out);
+    out
+}
+
+/// `program` and the `args` of `handler`, which run without a shell, as one
+/// shell command.
+fn shell_line(program: &str, handler: &Value) -> String {
+    std::iter::once(program)
+        .chain(
+            handler
+                .get("args")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str),
+        )
+        .map(shell_word)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `word` as one word of a shell command, `${PLUGIN_ROOT}` and
+/// `${PLUGIN_DATA}` still expanded.
+fn shell_word(word: &str) -> String {
+    let plain = |text: &str| {
+        text.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-./:=@%+,".contains(c))
+    };
+    if !word.is_empty() && plain(word) {
+        return word.to_string();
+    }
+    let variables = ["${PLUGIN_ROOT}", "${PLUGIN_DATA}"];
+    if !variables.iter().any(|v| word.contains(v)) {
+        return format!("'{}'", word.replace('\'', "'\\''"));
+    }
+    let mut out = String::from("\"");
+    let mut rest = word;
+    while let Some(c) = rest.chars().next() {
+        if let Some(variable) = variables.iter().find(|v| rest.starts_with(**v)) {
+            out.push_str(variable);
+            rest = &rest[variable.len()..];
+            continue;
+        }
+        if matches!(c, '"' | '\\' | '$' | '`') {
+            out.push('\\');
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out.push('"');
     out
 }
 
@@ -1032,6 +1133,50 @@ mod tests {
         let back = read_copilot(&theirs);
         assert!(back.iter().any(|h| h.event == "SessionEnd"));
         assert!(back.iter().any(|h| h.event == "PermissionRequest"));
+    }
+
+    /// "`type` … Defaults to `"command"` when omitted", "explicit `bash` …
+    /// entries take precedence", and `exec` with `args` runs without a shell
+    /// (https://docs.github.com/en/copilot/reference/hooks-reference).
+    #[test]
+    fn test_copilot_hooks_read_without_type_and_with_exec() {
+        let back = read_copilot(&json!({
+            "preToolUse": [
+                {"bash": "./guard.sh"},
+                {"command": "guard.cmd", "bash": "./unix.sh"},
+                {"exec": "node", "args": ["check.mjs", "it's $HOME", "a b"]},
+                {"type": "http", "url": "https://example.com"}
+            ]
+        }));
+        let commands: Vec<&str> = back.iter().map(|h| h.command.as_str()).collect();
+        assert_eq!(
+            commands,
+            [
+                "./guard.sh",
+                "./unix.sh",
+                r"node check.mjs 'it'\''s $HOME' 'a b'"
+            ]
+        );
+    }
+
+    /// "`type` … Optional. … Defaults to `"command"`"
+    /// (https://antigravity.google/docs/hooks): its own example leaves it out.
+    #[test]
+    fn test_antigravity_hooks_read_without_type() {
+        let back = read_antigravity(&json!({
+            "safety-gate": {
+                "PreToolUse": [{
+                    "matcher": "run_command",
+                    "hooks": [{"command": "./guard.sh"}, {"type": "other", "command": "./no.sh"}]
+                }],
+                "Stop": [{"command": "./done.sh"}]
+            }
+        }));
+        assert_eq!(back.len(), 2, "{back:?}");
+        assert!(back
+            .iter()
+            .any(|h| h.command == "./guard.sh" && h.matcher.as_deref() == Some("Bash")));
+        assert!(back.iter().any(|h| h.command == "./done.sh"));
     }
 
     #[test]

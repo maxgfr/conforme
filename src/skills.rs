@@ -1737,7 +1737,7 @@ pub(crate) fn claude_model(model: Option<&str>) -> Option<&str> {
 fn is_foreign_model_alias(model: &str) -> bool {
     matches!(
         model,
-        "sonnet" | "opus" | "haiku" | "fable" | "pro" | "flash" | "flash-lite"
+        "sonnet" | "opus" | "haiku" | "fable" | "pro" | "flash" | "flash-lite" | "flash_lite"
     ) || model.contains('/')
 }
 
@@ -1756,9 +1756,15 @@ pub(crate) fn copilot_model(model: Option<&str>) -> Option<&str> {
 }
 
 /// The `model` to write for an Antigravity subagent: only `inherit` and its
-/// `flash` / `pro` aliases; any other value is left out.
+/// tiers `pro`, `flash` and `flash_lite` (Gemini CLI's `flash-lite`, which
+/// Antigravity refuses: "The loader skips this agent"); any other value is
+/// left out.
 pub(crate) fn antigravity_model(model: &str) -> Option<String> {
-    matches!(model, "inherit" | "flash" | "pro").then(|| model.to_string())
+    match model {
+        "inherit" | "flash" | "pro" => Some(model.to_string()),
+        "flash-lite" | "flash_lite" => Some("flash_lite".to_string()),
+        _ => None,
+    }
 }
 
 /// The `model` to write for a Grok Build subagent: `inherit` or a model id;

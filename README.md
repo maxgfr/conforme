@@ -228,7 +228,7 @@ A plugin the project enables from a marketplace, rather than holds, is a `## Plu
 | Adapter | Rules | Skills | Agents | MCP |
 |---------|-------|--------|--------|-----|
 | Claude Code | `.claude/rules/*.md` | `.claude/skills/` + `.claude/commands/` | `.claude/agents/*.md` | `.mcp.json` (merged) |
-| GitHub Copilot | `.github/instructions/*.instructions.md` | `.github/skills/` | `.github/agents/*.agent.md` | `.vscode/mcp.json` + `.github/mcp.json` (merged); native root `.mcp.json` read first |
+| GitHub Copilot | `.github/instructions/*.instructions.md` | `.github/skills/` | `.github/agents/*.agent.md` | `.vscode/mcp.json` + `.github/mcp.json` (merged); native root `.mcp.json` read first, `.copilot/skills/` and `.copilot/mcp-config.json` last |
 | Grok Build | `.cursor/rules/*.mdc` | `.cursor/skills/` | `.cursor/agents/*.md` + `.grok/agents/*.md` | `.cursor/mcp.json` (merged) |
 | Kiro (AWS) | `.kiro/steering/*.md` | `.kiro/skills/` | `.kiro/agents/*.md` | `.kiro/settings/mcp.json` (merged) |
 | Devin Desktop | `.devin/rules/*.md` | `.devin/skills/` | - | `.devin/mcp_config.json` (merged) |
@@ -281,7 +281,7 @@ Agents (sub-agents) are custom AI assistants with a model, tools, and system pro
 | Codex CLI | `.codex/agents/<name>.toml` | TOML: `name`, `description`, `developer_instructions` (no `model` or tools; loaded only in a trusted project; the built-in `default`, `worker` and `explorer` are skipped) |
 | Mistral Vibe | `.vibe/agents/<name>.toml` | TOML: `agent_type = "subagent"`, `description`, `instructions`, `enabled_tools` (Vibe tool names) |
 | Kilo Code | `.kilo/agents/<name>.md` | OpenCode format (`description`, `mode: subagent`, `provider/model`); Kilo's built-in names (`code`, `ask`, `debug`, `orchestrator`, …) are skipped |
-| Antigravity CLI | `.agents/agents/<name>.md` | YAML frontmatter: `name`, `description`, `model` (`inherit`, `flash` or `pro` only); no `tools`; the built-in `research`, `browser`, `self` and `image-generator` are never written |
+| Antigravity CLI | `.agents/agents/<name>.md` | YAML frontmatter: `name`, `description`, `model` (`inherit`, `flash`, `pro` or `flash_lite` only); no `tools`; the built-in `research`, `browser`, `self` and `image-generator` are never written |
 
 Tools without agents support: Devin Desktop, Zoo Code, Zed AI, DeepSeek Harness.
 

@@ -135,7 +135,7 @@ so conforme writes both agent layouts (terminal built-ins kept). Grok Build docs
 | Mistral Vibe | `[[mcp_servers]]` (inside `.vibe/config.toml`) | TOML; `transport` stdio / streamable-http (SSE becomes streamable-http, warned); `Bearer ${VAR}` → static `auth.api_key_env`; other `${VAR}` written as is with a warning; atomic merge keeps settings and OAuth auth; a server that left the source is dropped, a `disabled` one kept |
 | DeepSeek Harness | _(none)_ | MCP is a user-level `cordis.patch.yml` plugin entry under `$DSH_HOME`; nothing project-scoped is generated |
 | Codex | `[mcp_servers.<name>]` (inside `.codex/config.toml`) | TOML; SSE becomes streamable HTTP (warned); no `${VAR}` expansion (mapping under mcp.rs above); atomic merge preserves unrelated settings, comments and Codex-specific options; a server that left the source is dropped, an `enabled = false` one kept |
-| Antigravity CLI | `mcpServers` (`.agents/mcp_config.json`) | No `type`; remote `serverUrl` + `headers` (SSE uses the same key, read back as HTTP); `${VAR}` written as is (expansion unconfirmed, warned); merged |
+| Antigravity CLI | `mcpServers` (`.agents/mcp_config.json`) | No `type`; remote `serverUrl` + `headers` (SSE uses the same key, read back as HTTP); `${VAR}` written as is (not expanded, warned); merged |
 
 ### Rules-directory discovery
 
@@ -190,7 +190,7 @@ exists that the source does not read. `--dry-run` reports identical files as
 `AiToolAdapter::source_files(project_root)` lists what `read()` loads outside
 the tool's managed directories, only paths that exist and are used: Claude Code
 `CLAUDE.md` (or `AGENTS.md` + `.claude/AGENTS.md` in the fallback), Codex
-`AGENTS.md`, Copilot root `.mcp.json` when present, Zed its first matching instruction file,
+`AGENTS.md`, Copilot root `.mcp.json`, `.copilot/skills` and `.copilot/mcp-config.json` when present, Zed its first matching instruction file,
 OpenCode the first of `AGENTS.md` / `CLAUDE.md`, Kilo the first of
 `AGENTS.md` / `CLAUDE.md` / `CONTEXT.md` plus its rule directories, Vibe
 `AGENTS.md` plus `.agents/skills` when `.vibe/skills` has none, DeepSeek the first of `AGENTS.md` /
@@ -249,7 +249,7 @@ never delete it wholesale and `gitignore install` never ignores it.
 
 `AiToolAdapter::warnings(project_root, config)` names what the tool will not
 load as written (Kilo: `${VAR}` it cannot resolve, a root `opencode.json` it
-refuses; OpenCode: SSE servers; Vibe: built-in and reserved agent names, `${VAR}`, search and subagent tools it has no tool for; Codex, Zed, Zoo: references kept literal; Zoo: a URL it refuses; Gemini: an agent named `generalist`, every tool of a server with `_`, a `GEMINI.md` beside `context.fileName`; Gemini, Kiro, Zoo, Antigravity: manual-only skills; Claude Code: frontmatter over 64 KB); `sync` and
+refuses; OpenCode: SSE servers; Vibe: built-in and reserved agent names, `${VAR}`, search and subagent tools it has no tool for; Codex, Zed, Zoo: references kept literal; Zoo: a URL it refuses; Gemini: an agent named `generalist`, every tool of a server with `_`, a `GEMINI.md` beside `context.fileName`; Gemini, Kiro, Zoo: manual-only skills; Claude Code: frontmatter over 64 KB); `sync` and
 `migrate` print them for every target.
 
 ### Sync algorithm

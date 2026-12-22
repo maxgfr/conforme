@@ -56,11 +56,15 @@ Run from the fixture directory, each tool isolated with its own variable (`CODEX
     "Agent loading error" line names an agent Gemini rejects; "Skill conflict
     detected" names a skill present in two roots.
 - **Copilot CLI** (`npx -y @github/copilot@<version>`): with `COPILOT_HOME=<tmp>` holding `config.json`
-  (`{"trusted_folders": ["<abs path>"]}`), and the Claude `.mcp.json` removed
+  (`{"trustedFolders": ["<abs path>"]}`), and the Claude `.mcp.json` removed
   so it is not what makes a server appear (in 1.0.121 the root file shadows `.github/mcp.json` completely):
   - `copilot mcp list`: the servers of `.github/mcp.json` (Copilot CLI ignores
     `.vscode/mcp.json`).
   - `copilot skill list` (under "Project skills") and `copilot instruction list`.
+    Neither these nor `mcp list` show a project's `.copilot/` files.
+  - What reaches the model: `copilot -p` with a temporary `HOME`,
+    `COPILOT_OFFLINE=true` and `COPILOT_PROVIDER_BASE_URL` pointing at a local
+    stand-in for the OpenAI API that logs each request: no login, no real model.
 - **Grok Build** (unified `grok` CLI, see https://docs.grok.com/build/whats-new): use the official current release in an isolated temporary home. `grok --trust inspect --json` lists project rules, skills, MCP and native terminal subagents; `grok mcp list --json` lists server definitions. Verify `.grok/agents/` on the terminal and `.cursor/agents/` for the Agents Window. Legacy `cursor-agent` is distinct.
 - **Mistral Vibe** (`vibe`): project files load only in a trusted folder. Load
   the project with Vibe's own loaders, in the Python of the installed package,
@@ -88,7 +92,14 @@ Run from the fixture directory, each tool isolated with its own variable (`CODEX
   `kilo mcp list` connects to every server; leave it out.
 - **Antigravity CLI** (`agy`): `agy mcp list` and `agy agents` list only the
   user configuration, so "No MCP servers configured." proves nothing about the
-  project's `.agents/`. Check the files and name it as not verified.
+  project's `.agents/`.
+  - `agy plugin validate --strict --json <bundle>`: subagents, hooks and MCP of
+    a bundle, with its witness.
+  - What reaches the model: `agy -p` with a temporary `HOME` whose settings set
+    `modelProvider` to `gemini`, `GEMINI_API_KEY=x`, `GOOGLE_GEMINI_BASE_URL`
+    pointing at a local stand-in for the Gemini API that logs each request, and
+    `AGY_CLI_DISABLE_AUTO_UPDATE=true`: rules, skills, subagents and the MCP
+    servers' arguments, no login and no real model.
 - **Devin CLI** (`devin`, https://docs.devin.ai/cli/): with temporary HOME/XDG and `--process-model in-process`, `devin rules list`, `devin rules show <name>`, `devin skills list`, `devin skills show <name>`, `devin mcp list` and `devin mcp get <name>` validate project files without a model call.
 - **Needs a login**: Kiro (`kiro-cli`). **No project validation CLI**: Zed, Zoo Code.
   **No check defined yet**: DeepSeek Harness (`dsh`, Homebrew

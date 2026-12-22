@@ -7,7 +7,8 @@ from AGENTS.md (`## Plugin:` sections, see the README) or from a tool's own
 bundles, and writes it to every tool.
 
 Last verified online: 2026-11-12 (Claude Code 2.1.322, Mistral Vibe 3.1.0 and
-3.1.2 source, Antigravity CLI 1.5.3).
+3.1.2 source); Antigravity CLI and GitHub Copilot on 2026-12-22 (1.6.2 and
+1.0.129).
 
 ## Bundles: Claude Code, Mistral Vibe, Antigravity CLI
 
@@ -18,7 +19,7 @@ reads theirs and writes one per plugin in each (`plugins::PluginShape`,
 | | Claude Code | Mistral Vibe | Antigravity CLI |
 |---|---|---|---|
 | Bundle folder | `.claude/skills/<plugin>/` | `.vibe/plugins/<plugin>/` | `.agents/plugins/<plugin>/` |
-| Manifest | `.claude-plugin/plugin.json` (`author` an object) | `plugin.json`, Agent Plugins 1.0 `$schema`, no other top-level field | `plugin.json` with its own `$schema` (`.antigravity-plugin/` and `.gemini-plugin/` read too) |
+| Manifest | `.claude-plugin/plugin.json` (`author` an object) | `plugin.json`, Agent Plugins 1.0 `$schema`, no other top-level field | `plugin.json` with its own `$schema` (`.antigravity-plugin/` and `.gemini-plugin/` read too; a portable Agent Plugins `$schema` is read through `mcp.json` and the portable `hooks.json`) |
 | Skills | `skills/<name>/SKILL.md`, and `commands/*.md` read as skills | `skills/<name>/SKILL.md` | `skills/<name>/SKILL.md` |
 | Agents | `agents/<name>.md` | `ai.mistral.vibe/agents/<name>.toml` (`schema_version = 1`; the manifest gets the `ai.mistral.vibe` block) | `agents/<name>.md` |
 | Rules and instructions | none: they become the tool's own rules | none: they become the tool's own rules | `rules/<name>.md`, instructions in `rules/AGENTS.md` |
@@ -271,4 +272,6 @@ The open [Agent Plugins](https://agent-plugins.org) 1.0 format
 loaded by Codex, Grok Build, Copilot, Kiro, Devin and Vibe, defines a root
 `plugin.json` (`$schema` and `name` required), `skills/<name>/SKILL.md` and an
 `mcp.json`; any other component lives in a vendor folder
-(`com.github.copilot/`, `ai.mistral.vibe/`).
+(`com.github.copilot/`, `ai.mistral.vibe/`). 1.1 adds a portable `hooks.json`,
+loaded by Antigravity CLI 1.6.1 and Copilot CLI 1.0.128; conforme reads it in
+an Antigravity bundle and never writes it.
