@@ -1434,8 +1434,107 @@ fn print_no_other_tool() {
     );
 }
 
+/// What `init` does before the first sync, worked out before anything is
+/// written.
+enum InitPlan {
+    /// The configured source holds a config of its own: it is synced as it is.
+    SyncFrom(String),
+    /// AGENTS.md exists, and `--force` was not given.
+    KeepAgentsMd,
+    /// The tool's instructions only import AGENTS.md, which holds the text.
+    KeepImported(String),
+    /// AGENTS.md is written from the tool's config.
+    Import { tool: String, content: String },
+    /// No tool has instructions: AGENTS.md starts from the template.
+    Template,
+}
+
+/// Work out what `init` writes. A tool whose config cannot be read stops it:
+/// its instructions would be missing from AGENTS.md, then replaced by it.
+fn plan_init(
+    project_root: &Path,
+    force: bool,
+    verbose: bool,
+    project_cfg: &ProjectConfig,
+) -> Result<InitPlan> {
+    let agents_md = project_root.join("AGENTS.md");
+    let read = |adapter: &dyn AiToolAdapter| {
+        adapter.read(project_root).with_context(|| {
+            format!(
+                "failed to read config from {}; nothing was changed",
+                adapter.name()
+            )
+        })
+    };
+    let has_text =
+        |config: &NormalizedConfig| !config.instructions.is_empty() || !config.rules.is_empty();
+
+    // A configured source is synced as it is. When it does not read
+    // AGENTS.md, one written here would be a file conforme did not generate,
+    // which every later sync refuses to replace. When it does, one written
+    // from another tool would take the place of its own instructions
+    // (AGENTS.md itself, or the GEMINI.md Antigravity falls back to).
+    if let Some(source) = project_cfg.source.as_deref().and_then(find_adapter) {
+        let own_file = source.reads_agents_md(project_root);
+        if !own_file || ((force || !agents_md.exists()) && has_text(&read(source.as_ref())?)) {
+            return Ok(InitPlan::SyncFrom(source.id().to_string()));
+        }
+    }
+    if agents_md.exists() && !force {
+        return Ok(InitPlan::KeepAgentsMd);
+    }
+
+    // Try to import from an existing tool config
+    for adapter in adapters::all_adapters() {
+        if !adapter.detect(project_root) {
+            continue;
+        }
+        if verbose {
+            println!("  Importing from {}...", adapter.name());
+        }
+        let config = match read(adapter.as_ref()) {
+            Ok(config) => config,
+            // No sync writes to an excluded tool.
+            Err(_)
+                if project_cfg
+                    .exclude
+                    .iter()
+                    .flatten()
+                    .any(|id| id == adapter.id()) =>
+            {
+                continue
+            }
+            Err(e) => return Err(e),
+        };
+        if !has_text(&config) {
+            continue;
+        }
+        // Instructions that import AGENTS.md hold a pointer, not the text:
+        // written there, they would replace it.
+        if agents_md.exists() {
+            match beside_agents_md_import(&config.instructions) {
+                Some(true) => bail!(
+                    "{}'s instructions import AGENTS.md and hold text of their own: move that \
+                     text into AGENTS.md, then run `conforme init`. Neither file was changed",
+                    adapter.name()
+                ),
+                Some(false) => return Ok(InitPlan::KeepImported(adapter.name().to_string())),
+                None => {}
+            }
+        }
+        return Ok(InitPlan::Import {
+            tool: adapter.name().to_string(),
+            content: markdown::export_as_agents_md(&config),
+        });
+    }
+    Ok(InitPlan::Template)
+}
+
 /// Run the `init` command.
 pub fn run_init(project_root: &Path, force: bool, verbose: bool) -> Result<()> {
+    let project_cfg = ProjectConfig::load(project_root)?;
+    let plan = plan_init(project_root, force, verbose, &project_cfg)?;
+
     // Create .conformerc.toml if it doesn't exist
     let config_path = project_root.join(".conformerc.toml");
     if !config_path.exists() {
@@ -1461,78 +1560,33 @@ clean = true
         println!("{} Created .conformerc.toml", "+".green());
     }
 
-    // A configured source that is not AGENTS.md is synced as it is: an
-    // AGENTS.md written here would be one conforme did not generate, which
-    // every later sync refuses to replace.
-    let configured = ProjectConfig::load(project_root)?
-        .source
-        .filter(|id| find_adapter(id).is_some_and(|a| !a.reads_agents_md(project_root)));
     let agents_md = project_root.join("AGENTS.md");
-
-    if let Some(source) = configured {
-        println!(
+    match plan {
+        InitPlan::SyncFrom(source) => println!(
             "{} The source is {} (.conformerc.toml): syncing from it.",
             "=".green(),
             source.bold()
-        );
-    } else if agents_md.exists() && !force {
-        println!(
+        ),
+        InitPlan::KeepAgentsMd => println!(
             "{} AGENTS.md already exists. Use {} to overwrite.",
             "!".yellow(),
             "--force".bold()
-        );
-    } else {
-        // Try to import from an existing tool config
-        let adapters = adapters::all_adapters();
-        let mut imported = false;
-
-        for adapter in &adapters {
-            if adapter.detect(project_root) {
-                if verbose {
-                    println!("  Importing from {}...", adapter.name());
-                }
-                match adapter.read(project_root) {
-                    Ok(config) if !config.instructions.is_empty() || !config.rules.is_empty() => {
-                        // Instructions that import AGENTS.md hold a pointer,
-                        // not the text: written there, they would replace it.
-                        if agents_md.exists() {
-                            match beside_agents_md_import(&config.instructions) {
-                                Some(true) => bail!(
-                                    "{}'s instructions import AGENTS.md and hold text of their \
-                                     own: move that text into AGENTS.md, then run `conforme init`. \
-                                     Neither file was changed",
-                                    adapter.name()
-                                ),
-                                Some(false) => {
-                                    println!(
-                                        "{} {} only imports AGENTS.md: AGENTS.md is kept.",
-                                        "=".green(),
-                                        adapter.name().bold()
-                                    );
-                                    imported = true;
-                                    break;
-                                }
-                                None => {}
-                            }
-                        }
-                        let content = markdown::export_as_agents_md(&config);
-                        std::fs::write(&agents_md, content)?;
-                        println!(
-                            "{} Imported existing config from {} into AGENTS.md",
-                            "+".green(),
-                            adapter.name().bold()
-                        );
-                        imported = true;
-                        break;
-                    }
-                    _ => continue,
-                }
-            }
+        ),
+        InitPlan::KeepImported(tool) => println!(
+            "{} {} only imports AGENTS.md: AGENTS.md is kept.",
+            "=".green(),
+            tool.bold()
+        ),
+        InitPlan::Import { tool, content } => {
+            std::fs::write(&agents_md, content)?;
+            println!(
+                "{} Imported existing config from {} into AGENTS.md",
+                "+".green(),
+                tool.bold()
+            );
         }
-
-        if !imported {
-            let template = markdown::template_agents_md();
-            std::fs::write(&agents_md, template)?;
+        InitPlan::Template => {
+            std::fs::write(&agents_md, markdown::template_agents_md())?;
             println!("{} Created AGENTS.md template", "+".green());
         }
     }

@@ -83,7 +83,8 @@ src/
                        migrate keeps what staying tools generate or manage — see Orphan cleanup below;
                        each target is generated once per command (TargetOutput: files written, expected list for
                        orphan cleanup); one target that fails does not stop the others, the command fails at the end;
-                       init never cleans and lists what the next sync would remove (so does migrate, naming what it
+                       plan_init reads everything before init writes (a tool that cannot be read stops it, a configured
+                       source with a config of its own is synced as it is); init never cleans and lists what the next sync would remove (so does migrate, naming what it
                        kept that the output cannot hold); sync refuses to replace a
                        hand-written AGENTS.md whose text, or a skill, agent or MCP section it could hold, the source lacks,
                        or that it cannot read (not UTF-8); the generated AGENTS.md keeps the sections the source
