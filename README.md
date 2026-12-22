@@ -194,7 +194,7 @@ Review all changes for correctness and security.
 <!-- headers: Authorization=Bearer ${GITHUB_TOKEN} -->
 ```
 
-Metadata comments are read only in the comment lines right after a section's heading (`<!--activation:manual-->` and any case of the mode are accepted), so an example comment further down, in a code block for instance, stays text. `args` and `tools` take comma-separated values and `env` and `headers` comma-separated `Name=Value` pairs; a value that holds a comma, a line break or `-->`, or that starts or ends with a space, is written in JSON form instead (`<!-- args: ["--tables=users,orders"] -->`, `<!-- env: {"LIST":"a,b"} -->`, `<!-- description: "line 1\nline 2" -->`), and both forms are read. `conforme add` checks that the entry leaves a valid config (no duplicate or colliding name, a pattern after `glob`) before writing it.
+Metadata comments are read only in the comment lines right after a section's heading (`<!--activation:manual-->` and any case of the mode are accepted), so an example comment further down, in a code block for instance, stays text. `args` and `tools` take comma-separated values and `env` and `headers` comma-separated `Name=Value` pairs; a value that holds a comma, a line break or `-->`, or that starts or ends with a space, is written in JSON form instead (`<!-- args: ["--tables=users,orders"] -->`, `<!-- env: {"LIST":"a,b"} -->`, `<!-- description: "line 1\nline 2" -->`), and both forms are read. `conforme add` checks that the entry leaves a valid config (no duplicate or colliding name, a pattern after `glob`, no `## Skill:` or other section heading inside the content) before writing it.
 
 ### Plugins
 

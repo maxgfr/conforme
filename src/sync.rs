@@ -3101,6 +3101,26 @@ pub fn run_add(project_root: &Path, target: &AddTarget, verbose: bool) -> Result
             .map(|p| format!(" in plugin '{}'", p.bold()))
             .unwrap_or_default()
     };
+    // Written so that it reads back: in JSON when it holds a line break or
+    // `-->`. A value already given in that form is kept.
+    let text = |value: &str| markdown::encode_text(&markdown::decode_text(value));
+    let (name, body) = match target {
+        AddTarget::Rule { name, content, .. }
+        | AddTarget::Skill { name, content, .. }
+        | AddTarget::Agent { name, content, .. }
+        | AddTarget::Plugin { name, content, .. } => (name, content.as_str()),
+        AddTarget::Mcp { name, .. } => (name, ""),
+    };
+    if name.contains(['\n', '\r']) {
+        bail!("the name holds a line break; AGENTS.md was not changed");
+    }
+    if markdown::starts_a_section(body) {
+        bail!(
+            "the content holds a heading such as `## Rule:` or `## Skill:`, which starts a \
+             section of its own in AGENTS.md; add that section by itself, or put the heading in \
+             a code fence. AGENTS.md was not changed"
+        );
+    }
     let added = match target {
         AddTarget::Rule {
             name,
@@ -3112,7 +3132,8 @@ pub fn run_add(project_root: &Path, target: &AddTarget, verbose: bool) -> Result
             content.push_str(&plugin_line(plugin));
             content.push_str(&format!("<!-- activation: {activation} -->\n"));
             if !rule_content.is_empty() {
-                content.push_str(&format!("\n{rule_content}\n"));
+                content.push('\n');
+                markdown::push_section_text(&mut content, rule_content);
             } else {
                 content.push_str("\n<!-- Add rule content here -->\n");
             }
@@ -3128,13 +3149,14 @@ pub fn run_add(project_root: &Path, target: &AddTarget, verbose: bool) -> Result
             content.push_str(&format!("\n## Skill: {name}\n"));
             content.push_str(&plugin_line(plugin));
             if !description.is_empty() {
-                content.push_str(&format!("<!-- description: {description} -->\n"));
+                content.push_str(&format!("<!-- description: {} -->\n", text(description)));
             }
             if !tools.is_empty() {
                 content.push_str(&format!("<!-- tools: {tools} -->\n"));
             }
             if !skill_content.is_empty() {
-                content.push_str(&format!("\n{skill_content}\n"));
+                content.push('\n');
+                markdown::push_section_text(&mut content, skill_content);
             } else {
                 content.push_str("\n<!-- Add skill content here -->\n");
             }
@@ -3151,7 +3173,7 @@ pub fn run_add(project_root: &Path, target: &AddTarget, verbose: bool) -> Result
             content.push_str(&format!("\n## Agent: {name}\n"));
             content.push_str(&plugin_line(plugin));
             if !description.is_empty() {
-                content.push_str(&format!("<!-- description: {description} -->\n"));
+                content.push_str(&format!("<!-- description: {} -->\n", text(description)));
             }
             if let Some(m) = model {
                 content.push_str(&format!("<!-- model: {m} -->\n"));
@@ -3160,7 +3182,8 @@ pub fn run_add(project_root: &Path, target: &AddTarget, verbose: bool) -> Result
                 content.push_str(&format!("<!-- tools: {tools} -->\n"));
             }
             if !agent_content.is_empty() {
-                content.push_str(&format!("\n{agent_content}\n"));
+                content.push('\n');
+                markdown::push_section_text(&mut content, agent_content);
             } else {
                 content.push_str("\n<!-- Add agent instructions here -->\n");
             }
@@ -3194,13 +3217,14 @@ pub fn run_add(project_root: &Path, target: &AddTarget, verbose: bool) -> Result
         } => {
             content.push_str(&format!("\n## Plugin: {name}\n"));
             if !description.is_empty() {
-                content.push_str(&format!("<!-- description: {description} -->\n"));
+                content.push_str(&format!("<!-- description: {} -->\n", text(description)));
             }
             if let Some(v) = version {
                 content.push_str(&format!("<!-- version: {v} -->\n"));
             }
             if !plugin_content.is_empty() {
-                content.push_str(&format!("\n{plugin_content}\n"));
+                content.push('\n');
+                markdown::push_section_text(&mut content, plugin_content);
             }
             format!("plugin '{}'", name.bold())
         }

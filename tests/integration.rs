@@ -7060,3 +7060,72 @@ fn test_init_with_a_configured_source_syncs_from_it() {
             .contains("Precious instructions."));
     }
 }
+
+// ===== Add writes what it was given =====
+
+#[test]
+fn test_add_keeps_a_description_on_several_lines() {
+    let dir = create_project_with_tools("# Instructions\nHello.\n", &["claude"]);
+    let root = dir.path();
+    run(
+        root,
+        &[
+            "add",
+            "skill",
+            "multi",
+            "--description",
+            "Line one\nline two",
+            "--content",
+            "Body.",
+        ],
+    )
+    .success();
+    run(root, &["sync"]).success();
+    let skill = fs::read_to_string(root.join(".claude/skills/multi/SKILL.md")).unwrap();
+    let (frontmatter, body) = skill.split_once("\n---\n").unwrap();
+    assert!(frontmatter.contains("Line one"), "{skill}");
+    assert!(frontmatter.contains("line two"), "{skill}");
+    assert_eq!(body.trim(), "Body.");
+}
+
+#[test]
+fn test_add_refuses_content_that_starts_another_section() {
+    let dir = create_project("# Instructions\nHello.\n");
+    let root = dir.path();
+    let before = fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    run(
+        root,
+        &[
+            "add",
+            "rule",
+            "outer",
+            "--content",
+            "Intro.\n\n## Skill: inner\nBody.",
+        ],
+    )
+    .failure()
+    .stderr(predicate::str::contains("section of its own"));
+    assert_eq!(fs::read_to_string(root.join("AGENTS.md")).unwrap(), before);
+    // In a code fence the heading is an example, which stays text.
+    run(
+        root,
+        &[
+            "add",
+            "rule",
+            "fenced",
+            "--content",
+            "```\n## Skill: inner\n```",
+        ],
+    )
+    .success();
+}
+
+#[test]
+fn test_add_after_content_with_an_open_fence() {
+    let dir = create_project_with_tools("# Instructions\nHello.\n", &["claude"]);
+    let root = dir.path();
+    run(root, &["add", "skill", "one", "--content", "```\nopen"]).success();
+    run(root, &["add", "skill", "two", "--content", "Second."]).success();
+    run(root, &["sync"]).success();
+    assert!(root.join(".claude/skills/two/SKILL.md").exists());
+}

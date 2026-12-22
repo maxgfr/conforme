@@ -133,6 +133,17 @@ pub fn parse_agents_md(content: &str) -> Result<NormalizedConfig> {
     Ok(config)
 }
 
+/// The headings [`parse_agents_md`] starts a section at.
+const SECTION_HEADINGS: &[&str] = &[
+    "## Rule: ",
+    "## Skill: ",
+    "## Agent: ",
+    "## MCP: ",
+    "## Plugin: ",
+    "## Marketplace: ",
+    "## Hook: ",
+];
+
 /// The code fence open after `line`, given the one open before it: a line of
 /// three or more backticks or tildes (indented at most three spaces) opens
 /// one, and a line of the same character, at least as long and with nothing
@@ -525,7 +536,7 @@ fn to_json<T: serde::Serialize + ?Sized>(value: &T) -> String {
 
 /// A text value: as written, or in JSON (`"line 1\nline 2"`) when plain text
 /// would not read back the same.
-fn encode_text(value: &str) -> String {
+pub(crate) fn encode_text(value: &str) -> String {
     if needs_json(value) || value.starts_with('"') {
         to_json(value)
     } else {
@@ -533,7 +544,7 @@ fn encode_text(value: &str) -> String {
     }
 }
 
-fn decode_text(value: &str) -> String {
+pub(crate) fn decode_text(value: &str) -> String {
     if value.starts_with('"') {
         if let Ok(text) = serde_json::from_str::<String>(value) {
             return text;
@@ -750,10 +761,21 @@ pub fn template_agents_md() -> String {
     .to_string()
 }
 
+/// Whether `text`, put in a section's body, would start a section of its own:
+/// it holds a `## Rule:` (or Skill, Agent, …) heading outside a code fence.
+pub(crate) fn starts_a_section(text: &str) -> bool {
+    let mut fence = None;
+    text.lines().any(|line| {
+        let inside = fence.is_some();
+        fence = next_fence(fence, line);
+        !inside && SECTION_HEADINGS.iter().any(|h| line.starts_with(h))
+    })
+}
+
 /// Push `text` and a line end, closing a code fence it leaves open: the
 /// parser reads every later line inside an open fence as text, so the next
 /// `## Rule:` heading and all that follows would land in this section.
-fn push_section_text(out: &mut String, text: &str) {
+pub(crate) fn push_section_text(out: &mut String, text: &str) {
     out.push_str(text);
     out.push('\n');
     if let Some((marker, len)) = text.lines().fold(None, next_fence) {
