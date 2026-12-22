@@ -21,6 +21,27 @@ fn python(name: &str, args: &[&str]) -> assert_cmd::assert::Assert {
         .assert()
 }
 
+#[test]
+fn test_the_skills_stay_short_and_their_links_resolve() {
+    let skills = Path::new(env!("CARGO_MANIFEST_DIR")).join(".claude/skills");
+    for (skill, limit) in [
+        ("verify-providers", 8 * 1024),
+        ("conforme-dev/skills/pre-push", 1024),
+    ] {
+        let folder = skills.join(skill);
+        let text = fs::read_to_string(folder.join("SKILL.md")).unwrap();
+        assert!(
+            text.len() <= limit,
+            "{skill}: {} bytes, over {limit}: move what most runs do not need to references/",
+            text.len()
+        );
+        for link in text.split("](").skip(1) {
+            let path = link.split(')').next().unwrap();
+            assert!(folder.join(path).is_file(), "{skill}: {path} is missing");
+        }
+    }
+}
+
 fn repository(files: &[(&str, &str)]) -> TempDir {
     let dir = TempDir::new().unwrap();
     for (path, text) in files {

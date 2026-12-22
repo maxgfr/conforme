@@ -1,18 +1,12 @@
 # Live checks with the tools' own CLIs
 
-Run these on a fixture conforme generated (step 6 of the skill) so the tool
-itself, not conforme's reading of its docs, says what it loads. None of them
-calls a model. Record each tool as **verified** (with the command), **not
-installed**, or **needs login**; never log in on the user's behalf.
+The tool itself, not conforme's reading of its docs, says what it loads. None of these commands calls a model. Record each tool as **verified** (command and version), **not installed**, or **needs login**.
 
 ## Fixture
 
-An `AGENTS.md` (or a tool source) holding: instructions; one glob rule; a
-skill with a bundled `scripts/` file; a manual skill (`<!-- invocation: manual
--->`); an agent with `model` and `tools`; a stdio MCP server with an env
-`${TOKEN}` reference; an HTTP MCP server with `Authorization: Bearer
-${API_TOKEN}`. Create every tool's directory, run `conforme sync`, then
-`scripts/skills_conformity.py <fixture>`.
+An `AGENTS.md` or a tool source holding: instructions; a glob rule; a skill with a bundled `scripts/` file; a manual skill (`<!-- invocation: manual -->`); an agent with `model` and `tools`; a stdio MCP server with an env `${TOKEN}`; an HTTP one with `Authorization: Bearer ${API_TOKEN}`. Create every tool's directory, run `conforme sync`, then `scripts/skills_conformity.py <fixture>`. For the switch, `migrate --source claude --output <tool>` and ask the same questions.
+
+For plugins and hooks, sync a Claude Code bundle with a skill, an agent, an MCP server and hooks (a `${CLAUDE_PLUGIN_ROOT}` script on `PreToolUse`, a `Stop`, a `SessionStart`), then `agy plugin validate --strict .agents/plugins/<p>`; Vibe's `PluginResolver` and `load_hooks_file` on `.vibe/plugins/<p>`; `codex plugin marketplace add`, then `codex plugin add`.
 
 ## Witness
 
@@ -23,13 +17,7 @@ keep the result only if the witness is flagged. Remove the witness after.
 
 ## Per tool
 
-Run from the fixture directory. Isolate each tool where it needs folder trust,
-so the user's own configuration is never touched. Prefer the tool's own
-variable (`CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `CURSOR_CONFIG_DIR`,
-`VIBE_HOME`): a session isolated in a git worktree refuses a command that sets
-`HOME`, because it redirects git's configuration too. Do not work around that
-refusal. A tool that only honours `HOME` is reported as **not verified** with
-the commands for the user to run, unless its checks are read-only.
+Run from the fixture directory, each tool isolated with its own variable (`CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`, `CURSOR_CONFIG_DIR`, `VIBE_HOME`) or a temporary `HOME`. A session isolated in a git worktree may refuse a command that sets `HOME`, because it redirects git's configuration too: do not work around that; report the tool as not verified, with the commands to run, unless its checks are read-only.
 
 - **Claude Code** (`claude`):
   - `claude mcp get <name>`: the server, its type, env and headers (project
