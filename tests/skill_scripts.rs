@@ -93,6 +93,36 @@ fn test_secrets_finds_a_literal_in_every_format_without_printing_it() {
             "models:\n  - name: a\n    apiKey: sk-9999 # mine\n",
             3,
         ),
+        (
+            ".cursor/mcp.json",
+            "{\"mcpServers\": {\"a\": {\"command\": \"npx\", \"args\": [\n\"-y\",\n\"--api-key\",\n\"sk-9999\"]}}}\n",
+            4,
+        ),
+        (
+            ".opencode/opencode.json",
+            "{\"mcp\": {\"a\": {\"command\": [\"npx\", \"a\", \"--token=sk-9999\"]}}}\n",
+            1,
+        ),
+        (
+            ".codex/config.toml",
+            "[mcp_servers.a]\nargs = [\"--header\", \"Authorization: Bearer sk-9999\"]\n",
+            2,
+        ),
+        (
+            ".continue/config.yaml",
+            "mcpServers:\n  - name: a\n    args:\n      - --token\n      - sk-9999 # mine\n",
+            5,
+        ),
+        (
+            ".continue/config.yaml",
+            "mcpServers:\n  - name: a\n    args: [-e, API_TOKEN=sk-9999]\n",
+            3,
+        ),
+        (
+            ".cursor/mcp.json",
+            "{\"args\": [\"https://h.dev/mcp?token=sk-9999\"]}\n",
+            1,
+        ),
     ] {
         secrets(&[(path, text)])
             .code(1)
@@ -128,9 +158,22 @@ fn test_secrets_accepts_references_and_plain_settings() {
             ".github/workflows/ci.yml",
             "permissions:\n  id-token: write\nenv:\n  API_KEY: ${{ secrets.API_KEY }}\n  persist-credentials: false\nsecrets: inherit\n",
         ),
+        (
+            ".kiro/settings/mcp.json",
+            r#"{"args": ["--token", "${TOKEN}", "--api-key=${env:KEY}", "--header", "Authorization: Bearer ${T}",
+                "--api-key", "<your-key>", "--secret", "YOUR_SECRET", "--token", "GITHUB_TOKEN", // "--token=abc"
+                "--token-file", "/run/token", "--private-key", "id.pem", "--max-tokens", "4096",
+                "--auth-type", "oauth", "--no-token", "serve", "--sort-key", "id", "-e", "GITHUB_TOKEN",
+                "run", "auth:login", "https://h.dev/mcp?token=${T}&max_tokens=5", "sk-learn-server"]}
+            "#,
+        ),
+        (
+            ".github/workflows/docker.yml",
+            "args:\n  - --token\n  - ${{ secrets.TOKEN }}\nname: x\n",
+        ),
     ])
     .success()
-    .stdout(predicate::str::contains("6 file(s)"));
+    .stdout(predicate::str::contains("8 file(s)"));
 }
 
 #[test]

@@ -78,7 +78,7 @@ const SECRET_NAME_PARTS: &[&str] = &[
     "credential",
 ];
 
-/// MCP header and `env` values that look like a secret written in clear. The
+/// MCP header, `env` and `args` values that look like a secret written in clear. The
 /// MCP file of every target tool gets the value, and those files are usually
 /// committed: a secret belongs in an environment variable (`${VAR}`), which
 /// conforme rewrites to each tool's own syntax.
@@ -105,6 +105,181 @@ pub fn literal_secrets(config: &NormalizedConfig) -> Vec<String> {
                     server.name
                 ));
             }
+        }
+        if let McpTransport::Stdio { args, .. } = &server.transport {
+            for arg in secret_args(args) {
+                found.push(format!(
+                    "MCP server '{}': argument {arg} holds a literal value; it is copied into every \
+                     tool's (usually committed) config, reference an environment variable instead (${{VAR}})",
+                    server.name
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// Endings of an option's name (`--api-key`, `GITHUB_TOKEN`) that hold a
+/// credential. Endings, because `--max-tokens`, `--auth-type` or
+/// `--token-file` do not. `tracked_secrets.py` (verify-providers) has the same.
+const SECRET_OPTION_ENDS: &[&str] = &[
+    "token",
+    "secret",
+    "password",
+    "passwd",
+    "passphrase",
+    "credential",
+    "credentials",
+    "authorization",
+    "api-key",
+    "apikey",
+    "access-key",
+    "accesskey",
+    "auth-key",
+    "authkey",
+    "license-key",
+    "private-key",
+    "privatekey",
+    "secret-key",
+    "secretkey",
+];
+
+/// Openings of a switch (`--no-token`), whose next argument is not its value.
+const SWITCH_STARTS: &[&str] = &[
+    "no-", "with-", "use-", "require-", "allow-", "enable-", "disable-", "show-", "print-", "skip-",
+];
+
+/// Openings of the tokens that vendors issue, found with no option before them.
+const TOKEN_STARTS: &[&str] = &[
+    "sk-",
+    "ghp_",
+    "gho_",
+    "ghs_",
+    "ghu_",
+    "github_pat_",
+    "glpat-",
+    "xoxb-",
+    "xoxp-",
+    "AKIA",
+    "AIza",
+    "hf_",
+    "ntn_",
+    "figd_",
+    "npm_",
+    "pypi-",
+];
+
+fn is_secret_option(name: &str) -> bool {
+    let lower = name
+        .trim_start_matches('-')
+        .replace('_', "-")
+        .to_ascii_lowercase();
+    if SWITCH_STARTS.iter().any(|start| lower.starts_with(start)) {
+        return false;
+    }
+    let variable = !name.chars().any(|c| c.is_ascii_lowercase() || c == '-');
+    SECRET_OPTION_ENDS.iter().any(|end| lower.ends_with(end))
+        || (variable && name.ends_with("_KEY") && !name.ends_with("PUBLIC_KEY"))
+}
+
+/// Whether the value of a secret option is the secret itself: not a reference,
+/// a placeholder, a path or an address to read it from, nor a plain setting.
+fn is_clear_secret(value: &str) -> bool {
+    let value = value.trim().trim_matches(['"', '\'']);
+    let value = ["Bearer ", "Basic ", "bearer ", "basic "]
+        .iter()
+        .find_map(|scheme| value.strip_prefix(scheme))
+        .unwrap_or(value)
+        .trim();
+    let lower = value.to_ascii_lowercase();
+    let reference = value.contains("${")
+        || value.contains("{env:")
+        || value.contains("{{")
+        || value.contains("$(")
+        || value.contains("://")
+        || value.starts_with(['$', '%', '<', '[', '@', '-', '/', '~', '.']);
+    let setting = value.chars().all(|c| c.is_ascii_digit() || c == '.')
+        || matches!(
+            lower.as_str(),
+            "true" | "false" | "null" | "none" | "read" | "write" | "inherit" | "bearer" | "basic"
+        );
+    // `--token GITHUB_TOKEN` names the variable that holds it.
+    let variable = value.contains('_')
+        && value
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    let placeholder = lower.chars().all(|c| matches!(c, 'x' | '*' | '…' | '-'))
+        || [
+            "your",
+            "replace",
+            "change",
+            "insert",
+            "example",
+            "placeholder",
+        ]
+        .iter()
+        .any(|word| lower.starts_with(word));
+    let path = [
+        ".json", ".pem", ".key", ".txt", ".env", ".yml", ".yaml", ".toml", ".crt", ".p12",
+    ]
+    .iter()
+    .any(|end| lower.ends_with(end));
+    !(value.is_empty() || reference || setting || variable || placeholder || path)
+}
+
+/// What holds a secret written in clear in a server's `args`: `--token abc`,
+/// `--api-key=abc`, `-e API_KEY=abc`, `--header "Authorization: Bearer abc"`,
+/// `https://host/mcp?token=abc`, or a token with no option at all.
+fn secret_args(args: &[String]) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut previous = "";
+    for (at, arg) in args.iter().enumerate() {
+        let (name, rest) = arg.split_once('=').unwrap_or(("", arg.as_str()));
+        let named =
+            !name.is_empty() && !name.contains(|c: char| c.is_whitespace() || "/:?".contains(c));
+        let option = if named { name } else { previous };
+        let value = if named { rest } else { arg.as_str() };
+        previous = if arg.starts_with('-') && !named {
+            arg
+        } else {
+            ""
+        };
+        if is_secret_option(option) && is_clear_secret(value) {
+            found.push(format!("'{option}'"));
+            continue;
+        }
+        let header = matches!(option, "--header" | "-H" | "--headers");
+        if let Some((name, value)) = value.split_once(':') {
+            if (header || value.starts_with(' '))
+                && is_secret_option(name.trim())
+                && is_clear_secret(value)
+            {
+                found.push(format!("'{}'", name.trim()));
+                continue;
+            }
+        }
+        if let Some(query) = value
+            .contains("://")
+            .then(|| value.split_once('?'))
+            .flatten()
+        {
+            let pairs = query.1.split(['&', '#']).filter_map(|p| p.split_once('='));
+            if let Some((name, _)) = pairs
+                .into_iter()
+                .find(|(name, value)| is_secret_option(name) && is_clear_secret(value))
+            {
+                found.push(format!("'{name}' (in a URL)"));
+                continue;
+            }
+        }
+        if TOKEN_STARTS.iter().any(|start| value.starts_with(start))
+            && value.len() >= 20
+            && value.contains(|c: char| c.is_ascii_digit())
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        {
+            found.push(format!("number {}", at + 1));
         }
     }
     found
@@ -570,5 +745,61 @@ mod tests {
             &[("API_KEY", "${API_KEY}"), ("TOKEN", "${input:token}")]
         )))
         .is_empty());
+    }
+
+    #[test]
+    fn test_literal_secrets_in_mcp_args_are_flagged() {
+        let flagged = |args: &[&str]| {
+            let config = NormalizedConfig {
+                mcp_servers: vec![NormalizedMcpServer {
+                    name: "api".to_string(),
+                    transport: McpTransport::Stdio {
+                        command: "npx".to_string(),
+                        args: args.iter().map(|a| a.to_string()).collect(),
+                    },
+                    env: Default::default(),
+                }],
+                ..Default::default()
+            };
+            literal_secrets(&config)
+        };
+        for (args, name) in [
+            (&["-y", "pkg", "--token", "abc123"][..], "'--token'"),
+            (&["--api-key=abc123"], "'--api-key'"),
+            (&["--apiKey", "abc123"], "'--apiKey'"),
+            (&["run", "-e", "OPENAI_KEY=abc123", "img"], "'OPENAI_KEY'"),
+            (
+                &["--header", "Authorization: Bearer abc123"],
+                "'Authorization'",
+            ),
+            (&["--header=X-Api-Key:abc123"], "'X-Api-Key'"),
+            (&["https://h.dev/mcp?a=1&token=abc123"], "'token'"),
+            (&["pkg", "ghp_abcdefghij0123456789"], "number 2"),
+        ] {
+            let found = flagged(args);
+            assert_eq!(found.len(), 1, "{args:?}: {found:?}");
+            assert!(found[0].contains(name), "{found:?}");
+            assert!(!found[0].contains("abc123"), "{found:?}");
+            assert!(!found[0].contains("ghp_"), "{found:?}");
+        }
+        // References, placeholders, file names and options that only look alike.
+        for args in [
+            &["--token", "${TOKEN}", "--api-key=${env:KEY}"][..],
+            &["--header", "Authorization: Bearer ${TOKEN}"],
+            &["--header", "Authorization:${AUTH}"],
+            &["--token", "$TOKEN", "--token", "GITHUB_TOKEN"],
+            &["--api-key", "<your-key>", "--api-key=YOUR_API_KEY"],
+            &["--api-key", "your-api-key-here", "--secret", "xxxx"],
+            &["--token-file", "/run/token", "--private-key", "id.pem"],
+            &["--credentials", "./creds.json", "--password", "@pass"],
+            &["--max-tokens", "4096", "--auth-type", "oauth"],
+            &["--no-token", "serve", "--author", "me", "--sort-key", "id"],
+            &["-e", "GITHUB_TOKEN", "ghcr.io/github/github-mcp-server"],
+            &["run", "auth:login", "--token"],
+            &["https://h.dev/mcp?token=${TOKEN}&max_tokens=5"],
+            &["sk-learn-server", "@scope/token-server@1.2.3"],
+        ] {
+            assert!(flagged(args).is_empty(), "{args:?}: {:?}", flagged(args));
+        }
     }
 }
