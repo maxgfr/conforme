@@ -115,30 +115,42 @@ jobs:
           ./target/release/conforme -C /tmp/test-project sync
 
           # Verify files exist
-          test -f /tmp/test-project/CLAUDE.md && echo "CLAUDE.md: PASSED"
-          test -f /tmp/test-project/.cursor/rules/general.mdc && echo "Cursor general: PASSED"
-          test -f /tmp/test-project/.cursor/rules/typescript.mdc && echo "Cursor rule: PASSED"
-          test -f /tmp/test-project/.devin/rules/general.md && echo "Devin general (legacy .windsurf project): PASSED"
-          test -f /tmp/test-project/.devin/mcp_config.json && echo "Devin MCP: PASSED"
+          test -f /tmp/test-project/CLAUDE.md
+          echo "CLAUDE.md: PASSED"
+          test -f /tmp/test-project/.cursor/rules/general.mdc
+          echo "Cursor general: PASSED"
+          test -f /tmp/test-project/.cursor/rules/typescript.mdc
+          echo "Cursor rule: PASSED"
+          test -f /tmp/test-project/.devin/rules/general.md
+          echo "Devin general (legacy .windsurf project): PASSED"
+          test -f /tmp/test-project/.devin/mcp_config.json
+          echo "Devin MCP: PASSED"
 
           # Verify content correctness
-          grep -q "Use TypeScript" /tmp/test-project/CLAUDE.md && echo "CLAUDE.md content: PASSED"
-          grep -q "alwaysApply: true" /tmp/test-project/.cursor/rules/general.mdc && echo "Cursor frontmatter: PASSED"
-          grep -q "trigger: always_on" /tmp/test-project/.devin/rules/general.md && echo "Devin frontmatter: PASSED"
+          grep -q "Use TypeScript" /tmp/test-project/CLAUDE.md
+          echo "CLAUDE.md content: PASSED"
+          grep -q "alwaysApply: true" /tmp/test-project/.cursor/rules/general.mdc
+          echo "Cursor frontmatter: PASSED"
+          grep -q "trigger: always_on" /tmp/test-project/.devin/rules/general.md
+          echo "Devin frontmatter: PASSED"
 
           # Verify skills and MCP
-          test -f /tmp/test-project/.claude/skills/deploy/SKILL.md && echo "Claude skill: PASSED"
+          test -f /tmp/test-project/.claude/skills/deploy/SKILL.md
+          echo "Claude skill: PASSED"
           test -f /tmp/test-project/.dsh/skills/deploy/SKILL.md
           echo "DeepSeek skill: PASSED"
           grep -q '^name: deploy$' /tmp/test-project/.dsh/skills/deploy/SKILL.md
           echo "DeepSeek skill name: PASSED"
           grep -q '^description: Deploy the app$' /tmp/test-project/.dsh/skills/deploy/SKILL.md
           echo "DeepSeek skill description: PASSED"
-          test -f /tmp/test-project/.mcp.json && echo "MCP config: PASSED"
-          grep -q "filesystem" /tmp/test-project/.mcp.json && echo "MCP content: PASSED"
+          test -f /tmp/test-project/.mcp.json
+          echo "MCP config: PASSED"
+          grep -q "filesystem" /tmp/test-project/.mcp.json
+          echo "MCP content: PASSED"
 
           # Check should pass after sync
-          ./target/release/conforme -C /tmp/test-project check && echo "Check: PASSED"
+          ./target/release/conforme -C /tmp/test-project check
+          echo "Check: PASSED"
 
       - name: Smoke test - source-based flow
         run: |
@@ -154,8 +166,10 @@ jobs:
 
           ./target/release/conforme -C /tmp/test-source sync
 
-          test -f /tmp/test-source/.cursor/rules/general.mdc && echo "Source flow - general: PASSED"
-          grep -q "General instructions" /tmp/test-source/.cursor/rules/general.mdc && echo "Source flow - content: PASSED"
+          test -f /tmp/test-source/.cursor/rules/general.mdc
+          echo "Source flow - general: PASSED"
+          grep -q "General instructions" /tmp/test-source/.cursor/rules/general.mdc
+          echo "Source flow - content: PASSED"
 
       - name: Smoke test - diff and add commands
         run: |
@@ -163,18 +177,24 @@ jobs:
           echo '# Test' > /tmp/test-commands/AGENTS.md
 
           ./target/release/conforme -C /tmp/test-commands sync
-          ./target/release/conforme -C /tmp/test-commands diff | grep -q "in sync" && echo "Diff: PASSED"
+          ./target/release/conforme -C /tmp/test-commands diff | grep -q "in sync"
+          echo "Diff: PASSED"
 
           ./target/release/conforme -C /tmp/test-commands add rule "NewRule" --activation "always"
-          grep -q "## Rule: NewRule" /tmp/test-commands/AGENTS.md && echo "Add rule: PASSED"
+          grep -q "## Rule: NewRule" /tmp/test-commands/AGENTS.md
+          echo "Add rule: PASSED"
 
           ./target/release/conforme -C /tmp/test-commands add mcp "test-server" --command "node" --args="server.js"
-          grep -q "## MCP: test-server" /tmp/test-commands/AGENTS.md && echo "Add MCP: PASSED"
+          grep -q "## MCP: test-server" /tmp/test-commands/AGENTS.md
+          echo "Add MCP: PASSED"
 
       - name: Smoke test - init creates config
         run: |
           mkdir -p /tmp/test-init/.cursor
           ./target/release/conforme -C /tmp/test-init init
-          test -f /tmp/test-init/.conformerc.toml && echo "Config created: PASSED"
-          test -f /tmp/test-init/AGENTS.md && echo "AGENTS.md created: PASSED"
-          grep -q "source" /tmp/test-init/.conformerc.toml && echo "Config has source: PASSED"
+          test -f /tmp/test-init/.conformerc.toml
+          echo "Config created: PASSED"
+          test -f /tmp/test-init/AGENTS.md
+          echo "AGENTS.md created: PASSED"
+          grep -q "source" /tmp/test-init/.conformerc.toml
+          echo "Config has source: PASSED"
