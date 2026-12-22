@@ -124,6 +124,8 @@ The `AGENTS.md` generated from a tool source holds only the instructions and `##
 
 `conforme init` imports the first tool it finds into `AGENTS.md` (again with `--force`, which replaces an existing `AGENTS.md`) and syncs, or syncs from the `source` already set in `.conformerc.toml`, but never cleans on that first sync: the files the new source lacks are listed, for you to add to the source or to exclude their tool before the next `sync` removes them.
 
+**In a project whose tools already have their own files, start with `conforme init`, not `conforme sync`.** Even the first `sync` deletes the rules and agents the source lacks, written by hand or not (`clean = false` keeps them). Both commands replace the instruction files conforme generates (`GEMINI.md`, `.rules`, `.github/copilot-instructions.md`, …): commit them first, and read `conforme sync --dry-run`.
+
 `conforme remove <tools>` deletes the files conforme generated for those tools (merged settings files stay) and the directories it leaves empty. A tool still detected afterwards (its `mcp.json` stays, for example) gets its files back on the next sync: add it to `exclude` to stop syncing it, as `remove` says.
 
 ## AGENTS.md format
