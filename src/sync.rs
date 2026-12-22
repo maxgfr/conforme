@@ -1461,9 +1461,21 @@ clean = true
         println!("{} Created .conformerc.toml", "+".green());
     }
 
+    // A configured source that is not AGENTS.md is synced as it is: an
+    // AGENTS.md written here would be one conforme did not generate, which
+    // every later sync refuses to replace.
+    let configured = ProjectConfig::load(project_root)?
+        .source
+        .filter(|id| find_adapter(id).is_some_and(|a| !a.reads_agents_md(project_root)));
     let agents_md = project_root.join("AGENTS.md");
 
-    if agents_md.exists() && !force {
+    if let Some(source) = configured {
+        println!(
+            "{} The source is {} (.conformerc.toml): syncing from it.",
+            "=".green(),
+            source.bold()
+        );
+    } else if agents_md.exists() && !force {
         println!(
             "{} AGENTS.md already exists. Use {} to overwrite.",
             "!".yellow(),
@@ -1474,28 +1486,24 @@ clean = true
         let adapters = adapters::all_adapters();
         let mut imported = false;
 
-        if !force {
-            for adapter in &adapters {
-                if adapter.detect(project_root) {
-                    if verbose {
-                        println!("  Importing from {}...", adapter.name());
+        for adapter in &adapters {
+            if adapter.detect(project_root) {
+                if verbose {
+                    println!("  Importing from {}...", adapter.name());
+                }
+                match adapter.read(project_root) {
+                    Ok(config) if !config.instructions.is_empty() || !config.rules.is_empty() => {
+                        let content = markdown::export_as_agents_md(&config);
+                        std::fs::write(&agents_md, content)?;
+                        println!(
+                            "{} Imported existing config from {} into AGENTS.md",
+                            "+".green(),
+                            adapter.name().bold()
+                        );
+                        imported = true;
+                        break;
                     }
-                    match adapter.read(project_root) {
-                        Ok(config)
-                            if !config.instructions.is_empty() || !config.rules.is_empty() =>
-                        {
-                            let content = markdown::export_as_agents_md(&config);
-                            std::fs::write(&agents_md, content)?;
-                            println!(
-                                "{} Imported existing config from {} into AGENTS.md",
-                                "+".green(),
-                                adapter.name().bold()
-                            );
-                            imported = true;
-                            break;
-                        }
-                        _ => continue,
-                    }
+                    _ => continue,
                 }
             }
         }

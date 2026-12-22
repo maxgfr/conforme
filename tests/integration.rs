@@ -7020,3 +7020,43 @@ fn test_diff_warns_about_an_unknown_tool() {
         .stderr(predicate::str::contains("Unknown tool 'nonexistent'"))
         .stdout(predicate::str::contains("in sync").not());
 }
+
+// ===== Init keeps what the user wrote =====
+
+#[test]
+fn test_init_force_imports_the_tools_config_again() {
+    // `init --force` wrote the empty template to AGENTS.md, then synced it
+    // over CLAUDE.md: the instructions were gone from every file.
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".cursor")).unwrap();
+    fs::write(root.join("CLAUDE.md"), "Precious instructions.\n").unwrap();
+    run(root, &["init"]).success();
+    run(root, &["init", "--force"]).success();
+    for file in ["CLAUDE.md", "AGENTS.md", ".cursor/rules/general.mdc"] {
+        let text = fs::read_to_string(root.join(file)).unwrap();
+        assert!(text.contains("Precious instructions."), "{file}: {text}");
+    }
+}
+
+#[test]
+fn test_init_with_a_configured_source_syncs_from_it() {
+    // The source's config was imported into an AGENTS.md without conforme's
+    // marker, which every later sync, check and diff refused.
+    for args in [&["init"][..], &["init", "--force"][..]] {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join(".cursor")).unwrap();
+        fs::write(root.join(".conformerc.toml"), "source = \"claude\"\n").unwrap();
+        fs::write(root.join("CLAUDE.md"), "Precious instructions.\n").unwrap();
+        run(root, args).success();
+        run(root, &["check"]).success();
+        assert_eq!(
+            fs::read_to_string(root.join("CLAUDE.md")).unwrap(),
+            "Precious instructions.\n"
+        );
+        assert!(fs::read_to_string(root.join(".cursor/rules/general.mdc"))
+            .unwrap()
+            .contains("Precious instructions."));
+    }
+}

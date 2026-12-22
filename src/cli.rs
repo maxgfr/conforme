@@ -52,7 +52,7 @@ pub struct Cli {
 pub enum Command {
     /// Initialize conforme for this project
     Init {
-        /// Overwrite existing tool configs
+        /// Replace an existing AGENTS.md, importing the first detected tool's config again
         #[arg(long)]
         force: bool,
     },
