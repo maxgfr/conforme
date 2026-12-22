@@ -70,7 +70,7 @@ conforme add rule "Name" --activation "glob **/*.ts"
 conforme add plugin review-kit       # Group entries in a plugin...
 conforme add skill lint --plugin review-kit  # ...and add to it
 conforme watch                       # Auto-sync on file changes
-conforme remove cursor,devin         # Remove generated files
+conforme remove grok,devin           # Remove generated files
 conforme migrate --source gemini --output opencode  # Migrate between tools
 conforme hook install                # Git pre-commit hook
 conforme gitignore install           # Ignore generated outputs (merged settings stay tracked)
@@ -80,7 +80,7 @@ conforme help-ai                     # Show tool format details
 ## Switch from one tool to another
 
 ```bash
-conforme migrate --source cursor --output claude
+conforme migrate --source grok --output claude
 ```
 
 `migrate` reads the project in the source tool's format, writes it in the output tool's, then removes the source tool's files. What the output can hold comes across: instructions and rules (with their glob scope where the output has activation modes), skills with every bundled file, manual invocation, agents, and MCP servers with their environment-variable references respelled for the output. What it cannot hold stays where it is (a tool without agents leaves the source's agents in place), and nothing the output or another detected tool still reads is deleted.
@@ -587,7 +587,7 @@ Run `cargo test && cargo clippy --all-targets -- -D warnings`, bump version in C
 }
 ```
 
-Every target tool gets this server in its own file, and those files are usually committed: keep secrets in environment variables (`${GITHUB_TOKEN}`), which conforme rewrites to each tool's syntax, never as literal values (`validate` warns about one).
+Every target tool gets this server in its own file, and those files are usually committed: keep secrets in environment variables (`${GITHUB_TOKEN}`), which conforme rewrites to each tool's syntax, never as literal values (`sync` and `check` warn about one).
 
 **Setup with pre-commit hook:**
 
