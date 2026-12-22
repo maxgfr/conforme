@@ -2049,6 +2049,7 @@ pub fn run_remove(project_root: &Path, tools: &[String], verbose: bool) -> Resul
     warn_unknown_tools(tools);
 
     let mut any_removed = false;
+    let mut hand_written = Vec::new();
     // A file reached through a symbolic link (`.cursor/skills ->
     // ../.claude/skills`) lives elsewhere: it stays when that is something
     // the source reads, or that a tool that stays generates or manages. So
@@ -2068,8 +2069,13 @@ pub fn run_remove(project_root: &Path, tools: &[String], verbose: bool) -> Resul
 
         let generated = adapter.generate(project_root, &config)?;
         let mut removed_files = Vec::new();
+        // Told apart before anything is deleted: a marker goes with its folder.
+        let own: Vec<bool> = generated
+            .iter()
+            .map(|(path, content)| is_conformes_file(project_root, path, content))
+            .collect();
 
-        for (path, _) in &generated {
+        for ((path, _), own) in generated.iter().zip(own) {
             let behind_a_link = is_beneath(path, &linked_owners)
                 || (walk.first_link(path).is_some() && {
                     let protected = protected.get_or_insert_with(|| {
@@ -2101,9 +2107,14 @@ pub fn run_remove(project_root: &Path, tools: &[String], verbose: bool) -> Resul
                 }
                 continue;
             }
-            if path.exists() {
+            if !path.exists() {
+                continue;
+            }
+            if own {
                 std::fs::remove_file(path)?;
                 removed_files.push(path.clone());
+            } else {
+                hand_written.push(path.clone());
             }
         }
         prune_empty_parents(project_root, &removed_files, &[]);
@@ -2128,11 +2139,43 @@ pub fn run_remove(project_root: &Path, tools: &[String], verbose: bool) -> Resul
         warn_still_detected(project_root, adapter.as_ref());
     }
 
-    if !any_removed {
+    if !hand_written.is_empty() {
+        println!(
+            "{} Kept, since they are not what conforme generates from the source (written or \
+             edited by hand, or not synced since the source changed):",
+            "!".yellow()
+        );
+        for path in &hand_written {
+            println!(
+                "    {}",
+                path.strip_prefix(project_root).unwrap_or(path).display()
+            );
+        }
+        println!(
+            "  Delete them yourself, or run {} first if the source should replace them.",
+            "conforme sync".bold()
+        );
+    } else if !any_removed {
         println!("{} No files to remove.", "=".green());
     }
 
     Ok(())
+}
+
+/// Whether the file at `path`, which conforme would generate with `content`,
+/// is conforme's: it holds that content, or sits in a skill or plugin folder
+/// marked as conforme's copy. Any other file there is the user's.
+fn is_conformes_file(project_root: &Path, path: &Path, content: &str) -> bool {
+    std::fs::read_to_string(path).is_ok_and(|existing| contents_match(&existing, content))
+        || path
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| *dir != project_root)
+            .any(|dir| {
+                [crate::skills::SKILL_MARKER, crate::plugins::PLUGIN_MARKER]
+                    .iter()
+                    .any(|marker| dir.join(marker).is_file())
+            })
 }
 
 /// The source `check` and `diff` compare against, refused where `sync` would

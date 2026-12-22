@@ -149,3 +149,85 @@ fn test_init_imports_for_a_configured_source_without_instructions() {
     assert!(read(dir.path(), "AGENTS.md").contains("Precious."));
     assert!(read(dir.path(), "CLAUDE.md").contains("Precious."));
 }
+
+// ===== remove =====
+
+#[test]
+fn test_remove_keeps_files_written_by_hand() {
+    let source = "Source.\n\n## Rule: ts\n<!-- activation: glob **/*.ts -->\nStrict.\n\n\
+                  ## Skill: ship\n<!-- description: Ship -->\nShip it.\n\n\
+                  ## Agent: reviewer\n<!-- description: Review -->\nReview it.\n";
+    for (tool, files) in [
+        (
+            "claude",
+            &[
+                "CLAUDE.md",
+                ".claude/rules/ts.md",
+                ".claude/skills/ship/SKILL.md",
+                ".claude/agents/reviewer.md",
+            ][..],
+        ),
+        (
+            "grok",
+            &[
+                ".cursor/rules/general.mdc",
+                ".cursor/rules/ts.mdc",
+                ".cursor/skills/ship/SKILL.md",
+            ],
+        ),
+        ("gemini", &["GEMINI.md", ".gemini/skills/ship/SKILL.md"]),
+        (
+            "copilot",
+            &[
+                ".github/copilot-instructions.md",
+                ".github/instructions/ts.instructions.md",
+            ],
+        ),
+        (
+            "kiro",
+            &[".kiro/steering/general.md", ".kiro/steering/ts.md"],
+        ),
+    ] {
+        let dir = project(&[("AGENTS.md", source)]);
+        let root = dir.path();
+        for file in files {
+            write(
+                root,
+                file,
+                b"---\nname: mine\ndescription: Mine\n---\nBy hand.\n",
+            );
+        }
+        let before = snapshot(root);
+        let mut shown = run(root, &["remove", tool]).success();
+        for file in files {
+            shown = shown.stdout(predicate::str::contains(*file));
+        }
+        shown
+            .stdout(predicate::str::contains("Kept"))
+            .stdout(predicate::str::contains("removed").not());
+        assert_eq!(snapshot(root), before, "{tool}");
+    }
+}
+
+#[test]
+fn test_remove_deletes_what_sync_wrote_and_keeps_what_was_edited() {
+    let dir = project(&[
+        (
+            "AGENTS.md",
+            "Source.\n\n## Rule: ts\n<!-- activation: glob **/*.ts -->\nStrict.\n\n\
+             ## Skill: ship\n<!-- description: Ship -->\nShip it.\n",
+        ),
+        (".claude/", ""),
+    ]);
+    let root = dir.path();
+    run(root, &["sync"]).success();
+    write(root, "CLAUDE.md", b"Source.\n\nMy own note.\n");
+    // CRLF line ends are not an edit.
+    let rule = read(root, ".claude/rules/ts.md").replace('\n', "\r\n");
+    write(root, ".claude/rules/ts.md", rule.as_bytes());
+    run(root, &["remove", "claude"])
+        .success()
+        .stdout(predicate::str::contains("Kept"));
+    assert_eq!(read(root, "CLAUDE.md"), "Source.\n\nMy own note.\n");
+    assert!(!root.join(".claude").exists());
+}

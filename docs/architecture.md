@@ -65,7 +65,8 @@ src/
                        instructions and rules (migrate adds what the output cannot hold, and keep_unheld_in_agents_md the skills and
                        agents it cannot); a Codex
                        warning past its 32 KiB AGENTS.md budget; generated AGENTS.md names its source on
-                       line 1 and sync/check refuse a source changed by hand since (migrate moves it); remove prunes emptied directories, is not blocked by another tool's unreadable settings file,
+                       line 1 and sync/check refuse a source changed by hand since (migrate moves it); remove deletes only what is_conformes_file accepts (generated
+                       content, or a folder with conforme's marker), prunes emptied directories, is not blocked by another tool's unreadable settings file,
                        and says how to exclude a tool still detected;
                        selected_targets (detection + only/exclude) is the one target set of sync, check,
                        diff and status; target_files/write_target leave out the source's source_files() and any
