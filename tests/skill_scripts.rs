@@ -88,6 +88,11 @@ fn test_secrets_finds_a_literal_in_every_format_without_printing_it() {
             "[mcp_servers.auth]\n'api_token' = 'sk-9999'\n",
             2,
         ),
+        (
+            ".continue/config.yaml",
+            "models:\n  - name: a\n    apiKey: sk-9999 # mine\n",
+            3,
+        ),
     ] {
         secrets(&[(path, text)])
             .code(1)
@@ -119,9 +124,13 @@ fn test_secrets_accepts_references_and_plain_settings() {
             ".agents/plugins/marketplace.json",
             "{\"policy\": {\"authentication\": \"ON_INSTALL\"}}\n",
         ),
+        (
+            ".github/workflows/ci.yml",
+            "permissions:\n  id-token: write\nenv:\n  API_KEY: ${{ secrets.API_KEY }}\n  persist-credentials: false\nsecrets: inherit\n",
+        ),
     ])
     .success()
-    .stdout(predicate::str::contains("5 file(s)"));
+    .stdout(predicate::str::contains("6 file(s)"));
 }
 
 #[test]

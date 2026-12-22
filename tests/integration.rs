@@ -7094,6 +7094,39 @@ fn test_init_force_imports_the_tools_config_again() {
 }
 
 #[test]
+fn test_init_force_keeps_an_agents_md_the_tool_only_imports() {
+    // A CLAUDE.md that is just `@AGENTS.md` was imported over the AGENTS.md
+    // it points to: the instructions were gone and AGENTS.md named itself.
+    for import in ["@AGENTS.md\n", "@./AGENTS.md\n"] {
+        let dir = create_project_with_tools("# Rules\n\nPrecious.\n", &["claude"]);
+        let root = dir.path();
+        fs::write(root.join("CLAUDE.md"), import).unwrap();
+        run(root, &["init", "--force"])
+            .success()
+            .stdout(predicate::str::contains("AGENTS.md is kept"));
+        assert_eq!(
+            fs::read_to_string(root.join("AGENTS.md")).unwrap(),
+            "# Rules\n\nPrecious.\n"
+        );
+        run(root, &["check"]).success();
+    }
+
+    // With text of its own beside the import, neither file is overwritten.
+    let dir = create_project_with_tools("# Rules\n\nPrecious.\n", &["claude"]);
+    let root = dir.path();
+    fs::write(root.join("CLAUDE.md"), "@AGENTS.md\n\nMore.\n").unwrap();
+    run(root, &["init", "--force"])
+        .failure()
+        .stderr(predicate::str::contains("move that text into AGENTS.md"));
+    assert!(fs::read_to_string(root.join("AGENTS.md"))
+        .unwrap()
+        .contains("Precious."));
+    assert!(fs::read_to_string(root.join("CLAUDE.md"))
+        .unwrap()
+        .contains("More."));
+}
+
+#[test]
 fn test_init_with_a_configured_source_syncs_from_it() {
     // The source's config was imported into an AGENTS.md without conforme's
     // marker, which every later sync, check and diff refused.
@@ -7116,6 +7149,33 @@ fn test_init_with_a_configured_source_syncs_from_it() {
 }
 
 // ===== Add writes what it was given =====
+
+#[test]
+fn test_add_refuses_a_line_break_in_a_one_line_field() {
+    // Written over two lines, the comment did not read back: a glob rule
+    // became always active, a server lost its arguments.
+    let dir = create_project("# Rules\n\nBe careful.\n");
+    let root = dir.path();
+    let before = fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    for args in [
+        &["rule", "r", "--activation", "glob **/*.ts\n**/*.js"][..],
+        &["skill", "s", "--tools", "Read\nGrep"],
+        &["agent", "a", "--tools", "Read\nGrep"],
+        &["agent", "a", "--model", "opus\nfast"],
+        &["mcp", "m", "--command", "npx", "--args", "pkg\nmore"],
+        &["plugin", "p", "--version", "1.0\n2.0"],
+        &["rule", "r", "--plugin", "p\nq"],
+    ] {
+        run(root, &[&["add"][..], args].concat())
+            .failure()
+            .stderr(predicate::str::contains("holds a line break"));
+        assert_eq!(
+            fs::read_to_string(root.join("AGENTS.md")).unwrap(),
+            before,
+            "{args:?}"
+        );
+    }
+}
 
 #[test]
 fn test_add_keeps_a_description_on_several_lines() {

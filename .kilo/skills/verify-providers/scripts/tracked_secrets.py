@@ -30,13 +30,27 @@ NAMES = re.compile(r"(_env|_env_var|_format|_header)$", re.I)
 PAIR = re.compile(
     r"""(?P<key>"[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)\s*[:=]\s*(?P<value>"(?:[^"\\]|\\.)*"|'[^']*')"""
 )
+# YAML also takes a value with no quotes.
+PLAIN = re.compile(
+    r"""^\s*(?:-\s+)?(?P<key>"[^"]+"|'[^']+'|[A-Za-z0-9_.-]+)\s*:\s+(?P<value>[^\s"'#&*|>\[{].*?)\s*(?:\s\#.*)?$"""
+)
+# Settings that share a credential's name: `id-token: write`, `secrets: inherit`.
+SETTING = re.compile(r"(true|false|null|~|[\d.]+|read|write|none|inherit)$", re.I)
 REFERENCE = re.compile(r"\$\{|\{env:|^\$[A-Za-z_]")
 
 
-def literals(text):
+def pairs(line, yaml):
+    for pair in PAIR.finditer(line):
+        yield pair["key"], pair["value"][1:-1]
+    plain = PLAIN.match(line) if yaml else None
+    if plain and not SETTING.match(plain["value"]):
+        yield plain["key"], plain["value"]
+
+
+def literals(text, yaml):
     for number, line in enumerate(text.split("\n"), 1):
-        for pair in PAIR.finditer(line):
-            key, value = pair["key"].strip("\"'"), pair["value"][1:-1]
+        for key, value in pairs(line, yaml):
+            key = key.strip("\"'")
             if not CREDENTIAL.search(key) or NAMES.search(key) or not value.strip():
                 continue
             # A Codex marketplace entry's install policy, not a credential.
@@ -66,7 +80,7 @@ def main(argv):
         except FileNotFoundError:  # deleted, not committed yet
             continue
         checked += 1
-        for number, key in literals(text):
+        for number, key in literals(text, name.endswith((".yml", ".yaml"))):
             found += 1
             print(f"{name}:{number}: {key} holds a literal value")
     if not checked:

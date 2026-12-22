@@ -1493,6 +1493,28 @@ clean = true
                 }
                 match adapter.read(project_root) {
                     Ok(config) if !config.instructions.is_empty() || !config.rules.is_empty() => {
+                        // Instructions that import AGENTS.md hold a pointer,
+                        // not the text: written there, they would replace it.
+                        if agents_md.exists() {
+                            match beside_agents_md_import(&config.instructions) {
+                                Some(true) => bail!(
+                                    "{}'s instructions import AGENTS.md and hold text of their \
+                                     own: move that text into AGENTS.md, then run `conforme init`. \
+                                     Neither file was changed",
+                                    adapter.name()
+                                ),
+                                Some(false) => {
+                                    println!(
+                                        "{} {} only imports AGENTS.md: AGENTS.md is kept.",
+                                        "=".green(),
+                                        adapter.name().bold()
+                                    );
+                                    imported = true;
+                                    break;
+                                }
+                                None => {}
+                            }
+                        }
                         let content = markdown::export_as_agents_md(&config);
                         std::fs::write(&agents_md, content)?;
                         println!(
@@ -1520,6 +1542,18 @@ clean = true
     // only listed.
     run_sync(project_root, false, None, None, true, verbose)?;
     report_pending_orphans(project_root)
+}
+
+/// Whether `instructions` hold text beside a line that imports AGENTS.md
+/// (`@AGENTS.md`), or `None` when they have no such line.
+fn beside_agents_md_import(instructions: &str) -> Option<bool> {
+    let is_import =
+        |line: &str| matches!(line.trim(), "@AGENTS.md" | "@./AGENTS.md" | "@../AGENTS.md");
+    instructions.lines().any(is_import).then(|| {
+        instructions
+            .lines()
+            .any(|line| !line.trim().is_empty() && !is_import(line))
+    })
 }
 
 /// List what a later `sync` would remove (see [`target_orphans`]), after an
@@ -3111,8 +3145,47 @@ pub fn run_add(project_root: &Path, target: &AddTarget, verbose: bool) -> Result
         | AddTarget::Plugin { name, content, .. } => (name, content.as_str()),
         AddTarget::Mcp { name, .. } => (name, ""),
     };
-    if name.contains(['\n', '\r']) {
-        bail!("the name holds a line break; AGENTS.md was not changed");
+    // Each of these is written on one line, and a comment cut in two does not
+    // read back: a glob rule would become always active.
+    let or_empty = |value: &Option<String>| value.clone().unwrap_or_default();
+    let one_line = match target {
+        AddTarget::Rule {
+            activation, plugin, ..
+        } => vec![
+            ("activation", activation.clone()),
+            ("plugin", or_empty(plugin)),
+        ],
+        AddTarget::Skill { tools, plugin, .. } => {
+            vec![("tools", tools.clone()), ("plugin", or_empty(plugin))]
+        }
+        AddTarget::Agent {
+            model,
+            tools,
+            plugin,
+            ..
+        } => vec![
+            ("model", or_empty(model)),
+            ("tools", tools.clone()),
+            ("plugin", or_empty(plugin)),
+        ],
+        AddTarget::Mcp {
+            command,
+            args,
+            url,
+            plugin,
+            ..
+        } => vec![
+            ("command", or_empty(command)),
+            ("args", args.clone()),
+            ("url", or_empty(url)),
+            ("plugin", or_empty(plugin)),
+        ],
+        AddTarget::Plugin { version, .. } => vec![("version", or_empty(version))],
+    };
+    for (field, value) in [("name", name.clone())].into_iter().chain(one_line) {
+        if value.contains(['\n', '\r']) {
+            bail!("the {field} holds a line break; AGENTS.md was not changed");
+        }
     }
     if markdown::starts_a_section(body) {
         bail!(

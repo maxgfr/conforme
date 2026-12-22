@@ -67,7 +67,7 @@ fn is_refused(server: &NormalizedMcpServer) -> bool {
     }
 }
 
-/// The `.roo/mcp.json` conforme writes, or `None` when there is no server to
+/// The `.roo/mcp.json` conforme writes, or `None` when there is nothing to
 /// write. Existing entries keep the keys conforme does not own (`alwaysAllow`,
 /// `disabledTools`, …), except `oauth` on a server that is no longer HTTP:
 /// Zoo Code accepts it only on `streamable-http`.
@@ -77,10 +77,13 @@ fn mcp_file(
 ) -> Result<Option<(PathBuf, String)>> {
     let accepted: Vec<_> = servers.iter().filter(|s| !is_refused(s)).cloned().collect();
     let generated = crate::mcp::ZOOCODE_SHAPE.build(&accepted);
-    if generated.is_empty() {
-        return Ok(None);
-    }
     let path = project_root.join(".roo").join("mcp.json");
+    // With no server to write, the file is only touched to take out a refused
+    // one already in it, which would keep Zoo Code from loading the others.
+    if generated.is_empty() {
+        let refused = servers.iter().filter(|s| is_refused(s));
+        return without_servers(&path, refused.map(|s| s.name.as_str()));
+    }
     let existing = crate::json_settings::load(&path)?;
     let mut merged = crate::json_settings::merge_server_entries(
         existing.as_ref().and_then(|file| file.get("mcpServers")),
@@ -104,6 +107,39 @@ fn mcp_file(
         &[],
     )?;
     Ok(Some((path, json)))
+}
+
+/// `path` without the entries of `names`, or `None` when it holds none of them.
+fn without_servers<'a>(
+    path: &Path,
+    names: impl Iterator<Item = &'a str>,
+) -> Result<Option<(PathBuf, String)>> {
+    let mut names = names.peekable();
+    if names.peek().is_none() {
+        return Ok(None);
+    }
+    let existing = crate::json_settings::load(path)?;
+    let Some(mut servers) = existing
+        .as_ref()
+        .and_then(|file| file.get("mcpServers"))
+        .and_then(serde_json::Value::as_object)
+        .cloned()
+    else {
+        return Ok(None);
+    };
+    let before = servers.len();
+    for name in names {
+        servers.remove(name);
+    }
+    if servers.len() == before {
+        return Ok(None);
+    }
+    let json = crate::json_settings::render(
+        existing.as_ref(),
+        &[("mcpServers", serde_json::Value::Object(servers))],
+        &[],
+    )?;
+    Ok(Some((path.to_path_buf(), json)))
 }
 
 /// Zoo Code (community fork of Roo Code) adapter.
@@ -586,5 +622,40 @@ mod tests {
         assert!(json["mcpServers"]["moved"].get("oauth").is_none());
         // Zoo's own state survives on both.
         assert_eq!(json["mcpServers"]["moved"]["alwaysAllow"][0], "t");
+    }
+
+    #[test]
+    fn test_a_refused_server_leaves_the_file_when_no_other_is_left() {
+        // An older sync wrote the server: left there, it makes Zoo Code
+        // refuse the whole file, the user's own servers included.
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(".roo/mcp.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let config = NormalizedConfig {
+            mcp_servers: vec![NormalizedMcpServer {
+                name: "api".into(),
+                transport: McpTransport::Http {
+                    url: "https://${API_HOST}/mcp".to_string(),
+                    headers: Default::default(),
+                },
+                env: Default::default(),
+            }],
+            ..Default::default()
+        };
+        std::fs::write(
+            &path,
+            r#"{"mcpServers":{"api":{"type":"streamable-http","url":"https://${env:API_HOST}/mcp"},"off":{"command":"x","disabled":true}}}"#,
+        )
+        .unwrap();
+        let files = make_adapter().generate(dir.path(), &config).unwrap();
+        let (_, json) = files.iter().find(|(file, _)| *file == path).unwrap();
+        let json: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert!(json["mcpServers"].get("api").is_none());
+        assert_eq!(json["mcpServers"]["off"]["command"], "x");
+
+        // Without it, there is still nothing to write.
+        std::fs::write(&path, r#"{"mcpServers":{"mine":{"command":"x"}}}"#).unwrap();
+        let files = make_adapter().generate(dir.path(), &config).unwrap();
+        assert!(files.iter().all(|(file, _)| *file != path));
     }
 }
