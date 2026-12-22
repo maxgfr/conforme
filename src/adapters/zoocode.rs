@@ -2,7 +2,10 @@ use anyhow::Result;
 use std::path::{Path, PathBuf};
 
 use crate::adapters::{AiToolAdapter, ManagedDir};
-use crate::config::{rule_file_name, ActivationMode, NormalizedConfig, NormalizedRule};
+use crate::config::{
+    rule_file_name, ActivationMode, McpTransport, NormalizedConfig, NormalizedMcpServer,
+    NormalizedRule,
+};
 
 /// The comment `generate` puts above a glob rule, since Zoo Code has no
 /// activation modes.
@@ -50,6 +53,57 @@ fn parse_scope_comment(content: &str) -> (ActivationMode, String) {
         );
     }
     (ActivationMode::Always, content.to_string())
+}
+
+/// Whether Zoo Code refuses this server: it checks the URL of `.roo/mcp.json`
+/// before expanding its references (`McpHub.ts`, `z.string().url()`), and one
+/// invalid server makes it load none of the project's.
+fn is_refused(server: &NormalizedMcpServer) -> bool {
+    match &server.transport {
+        McpTransport::Http { url, .. } | McpTransport::Sse { url, .. } => {
+            crate::mcp::env_ref_in_url_origin(url, crate::mcp::EnvRefStyle::EnvColon)
+        }
+        McpTransport::Stdio { .. } => false,
+    }
+}
+
+/// The `.roo/mcp.json` conforme writes, or `None` when there is no server to
+/// write. Existing entries keep the keys conforme does not own (`alwaysAllow`,
+/// `disabledTools`, …), except `oauth` on a server that is no longer HTTP:
+/// Zoo Code accepts it only on `streamable-http`.
+fn mcp_file(
+    project_root: &Path,
+    servers: &[NormalizedMcpServer],
+) -> Result<Option<(PathBuf, String)>> {
+    let accepted: Vec<_> = servers.iter().filter(|s| !is_refused(s)).cloned().collect();
+    let generated = crate::mcp::ZOOCODE_SHAPE.build(&accepted);
+    if generated.is_empty() {
+        return Ok(None);
+    }
+    let path = project_root.join(".roo").join("mcp.json");
+    let existing = crate::json_settings::load(&path)?;
+    let mut merged = crate::json_settings::merge_server_entries(
+        existing.as_ref().and_then(|file| file.get("mcpServers")),
+        generated,
+        &crate::mcp::ZOOCODE_SHAPE.owned_keys(),
+    );
+    for server in &accepted {
+        if matches!(server.transport, McpTransport::Http { .. }) {
+            continue;
+        }
+        if let Some(entry) = merged
+            .get_mut(&server.name)
+            .and_then(|entry| entry.as_object_mut())
+        {
+            entry.remove("oauth");
+        }
+    }
+    let json = crate::json_settings::render(
+        existing.as_ref(),
+        &[("mcpServers", serde_json::Value::Object(merged))],
+        &[],
+    )?;
+    Ok(Some((path, json)))
 }
 
 /// Zoo Code (community fork of Roo Code) adapter.
@@ -119,6 +173,14 @@ impl AiToolAdapter for ZooCodeAdapter {
                 true,
                 "Zoo Code",
             ))
+            .chain(config.mcp_servers.iter().filter(|s| is_refused(s)).map(|server| {
+                format!(
+                    "MCP server {}: Zoo Code checks a URL before it resolves the variables in it, \
+                     and one it refuses disables every server of .roo/mcp.json, so this server is \
+                     not written there; keep variables out of the scheme, host and port",
+                    server.name
+                )
+            }))
             .chain(config.skills.iter().filter(|skill| skill.manual_invocation).map(|skill| {
                 format!("Zoo Code has no manual-only skill switch: {} may be invoked automatically", skill.name)
             }))
@@ -247,17 +309,8 @@ impl AiToolAdapter for ZooCodeAdapter {
         }
 
         // Merge MCP config into .roo/mcp.json. Zoo Code uses
-        // `type: "streamable-http"` for HTTP servers (not bare "http"), and
-        // writes its own per-server state (`alwaysAllow`, `disabledTools`)
-        // into this file, so existing entries keep the keys conforme does
-        // not own.
-        files.extend(crate::json_settings::server_settings_file(
-            &project_root.join(".roo").join("mcp.json"),
-            "mcpServers",
-            crate::mcp::ZOOCODE_SHAPE.build(&config.mcp_servers),
-            &crate::mcp::ZOOCODE_SHAPE.owned_keys(),
-            &[],
-        )?);
+        // `type: "streamable-http"` for HTTP servers (not bare "http").
+        files.extend(mcp_file(project_root, &config.mcp_servers)?);
 
         Ok(files)
     }
@@ -266,7 +319,6 @@ impl AiToolAdapter for ZooCodeAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{McpTransport, NormalizedConfig, NormalizedMcpServer};
     use std::path::Path;
 
     fn make_adapter() -> ZooCodeAdapter {
@@ -454,5 +506,85 @@ mod tests {
         assert_eq!(strip_order_prefix("2024-plan"), "2024-plan");
         assert_eq!(strip_order_prefix("1-intro"), "1-intro");
         assert_eq!(strip_order_prefix("general"), "general");
+    }
+
+    #[test]
+    fn test_a_url_zoo_refuses_is_left_out_with_a_warning() {
+        // Zoo Code v3.104.1 McpHub.ts: `url: z.string().url()` runs before
+        // `injectVariables`, and a project file that fails loads no server.
+        let http = |name: &str, url: &str| NormalizedMcpServer {
+            name: name.to_string(),
+            transport: McpTransport::Http {
+                url: url.to_string(),
+                headers: Default::default(),
+            },
+            env: Default::default(),
+        };
+        let config = NormalizedConfig {
+            mcp_servers: vec![
+                http("hosted", "https://${API_HOST}/mcp"),
+                http("tenant", "https://x.dev/${TENANT}/mcp"),
+            ],
+            ..Default::default()
+        };
+        let root = Path::new("/tmp/test");
+
+        let files = make_adapter().generate(root, &config).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].0, Path::new("/tmp/test/.roo/mcp.json"));
+        assert!(files[0].1.contains("https://x.dev/${env:TENANT}/mcp"));
+        assert!(!files[0].1.contains("hosted"), "{}", files[0].1);
+
+        let warnings = make_adapter().warnings(root, &config);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("MCP server hosted"), "{warnings:?}");
+    }
+
+    #[test]
+    fn test_oauth_is_kept_on_http_servers_only() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join(".roo")).unwrap();
+        std::fs::write(
+            dir.path().join(".roo/mcp.json"),
+            r#"{"mcpServers": {
+              "http": {"type": "streamable-http", "url": "https://x.dev/mcp",
+                       "oauth": {"clientId": "a"}, "alwaysAllow": ["t"]},
+              "moved": {"type": "streamable-http", "url": "https://y.dev/mcp",
+                        "oauth": {"clientId": "b"}, "alwaysAllow": ["t"]}
+            }}"#,
+        )
+        .unwrap();
+        let server = |name: &str, transport| NormalizedMcpServer {
+            name: name.to_string(),
+            transport,
+            env: Default::default(),
+        };
+        let config = NormalizedConfig {
+            mcp_servers: vec![
+                server(
+                    "http",
+                    McpTransport::Http {
+                        url: "https://x.dev/mcp".to_string(),
+                        headers: Default::default(),
+                    },
+                ),
+                server(
+                    "moved",
+                    McpTransport::Stdio {
+                        command: "y-server".to_string(),
+                        args: vec![],
+                    },
+                ),
+            ],
+            ..Default::default()
+        };
+
+        let files = make_adapter().generate(dir.path(), &config).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&files[0].1).unwrap();
+        assert_eq!(json["mcpServers"]["http"]["oauth"]["clientId"], "a");
+        assert_eq!(json["mcpServers"]["moved"]["command"], "y-server");
+        assert!(json["mcpServers"]["moved"].get("oauth").is_none());
+        // Zoo's own state survives on both.
+        assert_eq!(json["mcpServers"]["moved"]["alwaysAllow"][0], "t");
     }
 }

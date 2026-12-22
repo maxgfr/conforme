@@ -1483,6 +1483,22 @@ fn gemini_tools(tools: &[String]) -> Vec<String> {
     )
 }
 
+/// The entries of `tools` that name every tool of an MCP server Gemini CLI
+/// cannot select: it reads a server's name up to the first `_`
+/// (`parseMcpToolName`), so `mcp_my_server_*` is not a valid tool name there
+/// and [`gemini_tools`] leaves it out.
+pub(crate) fn gemini_unselectable_servers(tools: &[String]) -> Vec<&str> {
+    tools
+        .iter()
+        .map(String::as_str)
+        .filter(|tool| match parse_mcp_tool(tool) {
+            Some((server, None)) => server.contains('_'),
+            Some((_, Some(rest))) => !tool.starts_with("mcp__") && rest.ends_with("_*"),
+            None => false,
+        })
+        .collect()
+}
+
 /// Translate a tool list into Kiro tools and tags, the same way as
 /// [`gemini_tools`]; MCP tools become `@server[/tool]`.
 fn kiro_tools(tools: &[String]) -> Vec<String> {

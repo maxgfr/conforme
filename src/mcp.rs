@@ -1024,6 +1024,20 @@ pub(crate) fn env_ref_losses(
     warnings
 }
 
+/// Whether an environment reference sits in the scheme, host or port of `url`
+/// once written in `style`. A tool that parses the URL before it expands the
+/// reference (Zoo Code) refuses such a server: `https://${env:HOST}/mcp` is
+/// not a URL, while a reference in the path, query or credentials is accepted.
+pub(crate) fn env_ref_in_url_origin(url: &str, style: EnvRefStyle) -> bool {
+    let url = env_refs_to_tool(url, style);
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.starts_with("${env:");
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    scheme.contains("${env:") || host.contains("${env:")
+}
+
 /// Translate a string read from a tool written in `style` into the normalized
 /// `${VAR}` spelling.
 pub fn env_refs_from_tool(s: &str, style: EnvRefStyle) -> String {
@@ -2603,6 +2617,29 @@ callback_port = 5555
         assert!(result.contains("mcpServers"));
         assert!(result.contains("https://example.com/mcp"));
         assert!(result.contains("x-api-key"));
+    }
+
+    #[test]
+    fn test_env_ref_in_url_origin() {
+        let refused = |url| env_ref_in_url_origin(url, EnvRefStyle::EnvColon);
+        for url in [
+            "${MCP_URL}",
+            "${MCP_URL:-https://x.dev}/mcp",
+            "https://${HOST}/mcp",
+            "https://api.${DOMAIN}/mcp",
+            "https://x.dev:${PORT}/mcp",
+            "${SCHEME}://x.dev/mcp",
+        ] {
+            assert!(refused(url), "{url}");
+        }
+        for url in [
+            "https://x.dev/mcp",
+            "https://x.dev/${TENANT}/mcp",
+            "https://x.dev?key=${KEY}",
+            "https://${USER}:${PASSWORD}@x.dev/mcp",
+        ] {
+            assert!(!refused(url), "{url}");
+        }
     }
 
     #[test]

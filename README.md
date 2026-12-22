@@ -50,7 +50,7 @@ You can set your source tool once in `.conformerc.toml` or pass it on the comman
 |------|-------------|-------|
 | OpenAI Codex CLI | `AGENTS.md` | Also supports `AGENTS.override.md` (personal; not used as a conforme source) |
 | OpenCode | `AGENTS.md` | OpenCode 2 reads `AGENTS.md`, else `CLAUDE.md` (no `CONTEXT.md` fallback) |
-| Gemini CLI | `GEMINI.md` | Reads AGENTS.md when `context.fileName` in `.gemini/settings.json` names it; conforme writes the first other `context.fileName` entry (none when it names only `AGENTS.md`) |
+| Gemini CLI | `GEMINI.md` | Reads AGENTS.md when `context.fileName` in `.gemini/settings.json` names it; `GEMINI.md` is loaded in every case; conforme writes the first other `context.fileName` entry (none when it names only `AGENTS.md`) |
 | Zed AI | `.rules` (generated; detects `.zed/` too) | First match wins: `.rules` → `.cursorrules` → `.windsurfrules` → `.clinerules` → `.github/copilot-instructions.md` → `AGENT.md` → `AGENTS.md` → `CLAUDE.md` → `GEMINI.md` |
 | DeepSeek Harness (`dsh`) | `AGENTS.md` | Also loads `CLAUDE.md` when present; skills in `.dsh/skills/` |
 | Mistral Vibe | `AGENTS.md` | Project files load only in a trusted folder (`~/.vibe/trusted_folders.toml`) |
@@ -300,7 +300,7 @@ MCP ([Model Context Protocol](https://modelcontextprotocol.io/)) servers are syn
 | Devin Desktop | `.devin/mcp_config.json` (merged) | `mcpServers` | No `type`; remote is `url` + `transport: http` + `headers`; `${env:VAR}` references |
 | Copilot | `.vscode/mcp.json` + `.github/mcp.json` (both merged) | `servers` / `mcpServers` | VS Code forwards eligible definitions from `.vscode/mcp.json` (`servers` key, `env` on stdio, `headers` on HTTP, `inputs`/`sandbox` preserved, `${env:VAR}`); Copilot CLI ignores it and reads root `.mcp.json` when present, else `.github/mcp.json` (`mcpServers`, Claude Code shape, `${VAR}`; a hand-written bare-format file is read, and its servers move under `mcpServers`, which is all the CLI reads once it is there) after the Claude Code `.mcp.json`, which wins on a name clash; the cloud agent reads neither, its servers are set in the repository settings on GitHub.com |
 | Kiro | `.kiro/settings/mcp.json` (merged) | `mcpServers` | Standard format; `autoApprove`/`disabledTools`/`oauth` preserved |
-| Zoo Code | `.roo/mcp.json` (merged) | `mcpServers` | HTTP uses `type: streamable-http` (not `http`), no `env` on remote servers; Zoo's `alwaysAllow`/`disabledTools` preserved |
+| Zoo Code | `.roo/mcp.json` (merged) | `mcpServers` | HTTP uses `type: streamable-http` (not `http`), no `env` on remote servers; a server with a variable in its URL's host is left out (warned); Zoo's `alwaysAllow`/`disabledTools` preserved |
 | Gemini CLI | `.gemini/settings.json` (merged) | `mcpServers` | No `type` field, uses `httpUrl` (not `url`) for HTTP |
 | OpenCode | `.opencode/opencode.jsonc` if it exists, else `.opencode/opencode.json` (merged) | `mcp.servers` | OpenCode 2's native shape: `type: local/remote`; `command` as single array; env key is `environment` (local only); `{env:VAR}` references; `disabled` toggle. Never the root `opencode.json`, which Kilo Code also loads and refuses when it holds `{env:VAR}`; OpenCode 1 entries (`mcp.<name>`, `agent`) are neither read nor touched |
 | Kilo Code | `.kilo/kilo.jsonc`, or the existing `kilo.json(c)` (merged) | `mcp` | OpenCode 1 shape with no variable reference: Kilo refuses `{env:VAR}` in a project config, so `NAME=${NAME}` is left out (a local server inherits the environment) and any other `${VAR}` is written as is, with a warning |

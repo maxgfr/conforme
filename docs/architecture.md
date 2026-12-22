@@ -222,10 +222,11 @@ src/
     zoocode.rs      — Zoo Code (community fork of Roo Code): .roo/rules/**/*.md, read recursively (plain Markdown);
                        2–3 digit `NN-` prefix stripped, `Intended scope` comment read back as globs and
                        `Apply when` as an agent-decision description; .roorules read
-                       when .roo/rules/ is missing or empty (.clinerules does not trigger detection)
+                       when .roo/rules/ is missing or empty (.clinerules does not trigger detection); .roo/mcp.json
+                       leaves out a server whose URL Zoo refuses and `oauth` on a non-HTTP one
     gemini.rs       — Gemini CLI: writes the first `context.fileName` entry other than AGENTS.md (GEMINI.md
                        by default; none when it names only AGENTS.md); on read, the files `context.fileName`
-                       names (AGENTS.md among them is read with the AGENTS.md convention); remote agents
+                       names plus GEMINI.md, always loaded (AGENTS.md is read with the AGENTS.md convention); remote agents
                        (`kind: remote`, or an agent card without `kind`) and `_` drafts left alone; warns about each manual-only
                        skill (Gemini's skill loader reads only `name` and `description`)
     zed.rs          — Zed AI: generates .rules; detects .zed/ too, reads/protects first matching instruction file (AGENTS.md convention if selected)

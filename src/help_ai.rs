@@ -99,7 +99,7 @@ pub fn print_help_ai() {
             "Detected by .roo/ or .roorules (not .clinerules); .roorules is read when .roo/rules/ is empty",
             "Skills synced to .roo/skills/<name>/SKILL.md (manual-only invocation not supported upstream)",
             "Mode-specific rules in .roo/rules-{mode}/",
-            "MCP merged into .roo/mcp.json (streamable-http for HTTP; alwaysAllow/disabledTools kept)",
+            "MCP merged into .roo/mcp.json (streamable-http for HTTP; alwaysAllow/disabledTools kept; a server with a variable in its URL's host is left out with a warning)",
             "Legacy SSE servers written as type \"sse\" (read back as SSE)",
             "Reads AGENTS.md natively",
         ],
@@ -158,7 +158,7 @@ pub fn print_help_ai() {
         "GEMINI.md + .gemini/settings.json",
         &[
             "Hierarchical: ~/.gemini/GEMINI.md → project → subdirs",
-            "context.fileName in .gemini/settings.json is honoured on read; when it names AGENTS.md, that file is the source",
+            "context.fileName in .gemini/settings.json is honoured on read, beside GEMINI.md, which Gemini always loads; when it names AGENTS.md, that file is a source too",
             "Instructions written to the first context.fileName entry other than AGENTS.md (GEMINI.md by default); none when it names only AGENTS.md",
             "Skills synced to .gemini/skills/<name>/SKILL.md (name, description, and manual invocation metadata Gemini ignores; sync warns that a manual skill may be invoked automatically)",
             "Agents synced to .gemini/agents/<name>.md (kind:local frontmatter, tools translated to Gemini names)",

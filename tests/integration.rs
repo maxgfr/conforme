@@ -2702,6 +2702,60 @@ fn test_gemini_target_writes_the_context_file_it_loads() {
 }
 
 #[test]
+fn test_gemini_source_reads_gemini_md_beside_the_configured_context_file() {
+    // `context.fileName` adds names to GEMINI.md, it does not replace it
+    // (Gemini CLI `setGeminiMdFilename`): with Gemini as the source, a
+    // GEMINI.md it does not name was dropped from every other tool.
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".gemini")).unwrap();
+    fs::create_dir_all(root.join(".claude")).unwrap();
+    fs::write(
+        root.join(".gemini/settings.json"),
+        r#"{"context": {"fileName": ["AGENTS.md"]}}"#,
+    )
+    .unwrap();
+    fs::write(root.join("AGENTS.md"), "Agents text.\n").unwrap();
+    fs::write(root.join("GEMINI.md"), "Gemini text.\n").unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"gemini\"\n").unwrap();
+
+    run(root, &["sync"]).success();
+    run(root, &["check"]).success();
+    let claude = fs::read_to_string(root.join("CLAUDE.md")).unwrap();
+    assert!(claude.contains("Agents text."), "{claude}");
+    assert!(claude.contains("Gemini text."), "{claude}");
+    assert_eq!(
+        fs::read_to_string(root.join("GEMINI.md")).unwrap(),
+        "Gemini text.\n"
+    );
+
+    // It is a source file now: never ignored.
+    run(root, &["gitignore", "install"]).success();
+    let gitignore = fs::read_to_string(root.join(".gitignore")).unwrap();
+    assert!(!gitignore.lines().any(|l| l == "/GEMINI.md"), "{gitignore}");
+}
+
+#[cfg(unix)]
+#[test]
+fn test_gemini_source_reads_a_linked_gemini_md_once() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".gemini")).unwrap();
+    fs::create_dir_all(root.join(".claude")).unwrap();
+    fs::write(
+        root.join(".gemini/settings.json"),
+        r#"{"context": {"fileName": ["AGENTS.md"]}}"#,
+    )
+    .unwrap();
+    fs::write(root.join("AGENTS.md"), "Shared text.\n").unwrap();
+    std::os::unix::fs::symlink("AGENTS.md", root.join("GEMINI.md")).unwrap();
+
+    run(root, &["sync", "--from", "gemini"]).success();
+    let claude = fs::read_to_string(root.join("CLAUDE.md")).unwrap();
+    assert_eq!(claude.matches("Shared text.").count(), 1, "{claude}");
+}
+
+#[test]
 fn test_claude_local_md_does_not_turn_agents_md_into_an_output() {
     // A personal CLAUDE.local.md must not make conforme regenerate the shared
     // AGENTS.md of a Claude Code source on one machine and not on another.

@@ -33,10 +33,18 @@ fn is_gemini_user_agent(path: &Path) -> bool {
     }
 }
 
-/// The context file names Gemini CLI loads in this project: the project
-/// `.gemini/settings.json` `context.fileName` (a string or a list), else
-/// `GEMINI.md`.
-fn context_file_names(project_root: &Path) -> Vec<String> {
+/// The context file Gemini CLI loads whatever `context.fileName` says.
+const DEFAULT_CONTEXT_FILE: &str = "GEMINI.md";
+
+/// The built-in agent a synced one can be named after. Gemini registers its
+/// own first and ignores a later agent of the same name; the other built-ins
+/// (`codebase_investigator`, `cli_help`, `browser_agent`) hold a `_`, which
+/// `sanitize_name` never writes.
+const BUILTIN_AGENT: &str = "generalist";
+
+/// The context file names the project `.gemini/settings.json` gives in
+/// `context.fileName` (a string or a list), else `GEMINI.md`.
+fn configured_context_files(project_root: &Path) -> Vec<String> {
     let configured =
         crate::json_settings::load(&project_root.join(".gemini").join("settings.json"))
             .ok()
@@ -52,14 +60,31 @@ fn context_file_names(project_root: &Path) -> Vec<String> {
                 _ => None,
             })
             .filter(|names: &Vec<String>| !names.is_empty());
-    configured.unwrap_or_else(|| vec!["GEMINI.md".to_string()])
+    configured.unwrap_or_else(|| vec![DEFAULT_CONTEXT_FILE.to_string()])
+}
+
+/// The context file names Gemini CLI loads in this project: the configured
+/// ones, then `GEMINI.md`, to which `context.fileName` adds names without
+/// replacing it (`setGeminiMdFilename`). A `GEMINI.md` that is a link to a
+/// configured file, or the reverse, is loaded once and listed once.
+fn context_file_names(project_root: &Path) -> Vec<String> {
+    let mut names = configured_context_files(project_root);
+    let real = |name: &str| std::fs::canonicalize(project_root.join(name)).ok();
+    let default = real(DEFAULT_CONTEXT_FILE);
+    let listed = names
+        .iter()
+        .any(|name| name == DEFAULT_CONTEXT_FILE || (default.is_some() && real(name) == default));
+    if !listed {
+        names.push(DEFAULT_CONTEXT_FILE.to_string());
+    }
+    names
 }
 
 /// The context file conforme writes the instructions to: the first name in
 /// `context.fileName` other than `AGENTS.md` (`GEMINI.md` by default), or none
-/// when Gemini only loads AGENTS.md.
+/// when it names only AGENTS.md, which already carries everything.
 pub fn instructions_file(project_root: &Path) -> Option<String> {
-    context_file_names(project_root)
+    configured_context_files(project_root)
         .into_iter()
         .find(|name| name != "AGENTS.md")
 }
@@ -71,29 +96,52 @@ pub struct GeminiAdapter;
 
 impl AiToolAdapter for GeminiAdapter {
     /// What its variable syntax cannot carry (see [`crate::mcp::env_ref_losses`]),
-    /// and each manual skill: Gemini's skill loader reads only `name` and
-    /// `description`, so `disable-model-invocation` does not stop it.
-    fn tool_warnings(&self, _project_root: &Path, config: &NormalizedConfig) -> Vec<String> {
-        crate::mcp::env_ref_losses(
+    /// each manual skill (Gemini's skill loader reads only `name` and
+    /// `description`, so `disable-model-invocation` does not stop it), the
+    /// agents Gemini ignores or gives fewer tools, and a `GEMINI.md` it loads
+    /// beside the file conforme writes.
+    fn tool_warnings(&self, project_root: &Path, config: &NormalizedConfig) -> Vec<String> {
+        let mut warnings = crate::mcp::env_ref_losses(
             &config.mcp_servers,
             crate::mcp::EnvRefStyle::DollarOrBare,
             false,
             "Gemini CLI",
-        )
-        .into_iter()
-        .chain(
-            config
-                .skills
-                .iter()
-                .filter(|skill| skill.manual_invocation)
-                .map(|skill| {
-                    format!(
+        );
+        for skill in config.skills.iter().filter(|s| s.manual_invocation) {
+            warnings.push(format!(
                 "Gemini CLI has no manual-only skill switch: {} may be invoked automatically",
                 crate::config::sanitize_name(&skill.name)
-            )
-                }),
-        )
-        .collect()
+            ));
+        }
+        for agent in &config.agents {
+            let name = crate::config::sanitize_name(&agent.name);
+            if name == BUILTIN_AGENT {
+                warnings.push(format!(
+                    "agent {name}: Gemini CLI keeps its built-in agent of that name and ignores \
+                     this one; rename it in the source"
+                ));
+            }
+            let dropped = crate::skills::gemini_unselectable_servers(&agent.tools);
+            if !dropped.is_empty() {
+                warnings.push(format!(
+                    "agent {name}: Gemini CLI cannot select every tool of an MCP server whose \
+                     name has an underscore, so the agent does not get {}; use hyphens in the \
+                     server name, or list its tools one by one",
+                    dropped.join(", ")
+                ));
+            }
+        }
+        let configured = configured_context_files(project_root);
+        if !configured.iter().any(|name| name == DEFAULT_CONTEXT_FILE)
+            && project_root.join(DEFAULT_CONTEXT_FILE).is_file()
+            && context_file_names(project_root).len() > configured.len()
+        {
+            warnings.push(format!(
+                "Gemini CLI also loads the existing {DEFAULT_CONTEXT_FILE}, which `context.fileName` \
+                 adds to without replacing it; delete the file if it repeats these instructions"
+            ));
+        }
+        warnings
     }
 
     fn name(&self) -> &str {
@@ -150,7 +198,7 @@ impl AiToolAdapter for GeminiAdapter {
     }
 
     fn read(&self, project_root: &Path) -> Result<NormalizedConfig> {
-        // The context files `context.fileName` names (GEMINI.md by default);
+        // The context files `context.fileName` names, and GEMINI.md;
         // AGENTS.md among them is parsed with the AGENTS.md convention below.
         let context_files = context_file_names(project_root);
         let mut parts = Vec::new();
@@ -225,8 +273,8 @@ impl AiToolAdapter for GeminiAdapter {
         let mut files = Vec::new();
 
         // Only generate the context file if there's actual content, and only
-        // one Gemini loads (`context.fileName`); when that names AGENTS.md
-        // alone, the AGENTS.md sync generates already carries everything.
+        // one `context.fileName` names; when that is AGENTS.md alone, the
+        // AGENTS.md sync generates already carries everything.
         let trimmed = content.trim();
         if let Some(name) = instructions_file(project_root).filter(|_| !trimmed.is_empty()) {
             files.push((project_root.join(name), format!("{}\n", trimmed)));
@@ -486,5 +534,58 @@ mod tests {
         // And the managed mcpServers key is written
         assert!(settings.1.contains("\"mcpServers\""));
         assert!(settings.1.contains("\"fs\""));
+    }
+
+    #[test]
+    fn test_ignored_agents_and_dropped_mcp_servers_are_warned_about() {
+        use crate::config::NormalizedAgent;
+        let agent = |name: &str, tools: &[&str]| NormalizedAgent {
+            name: name.to_string(),
+            description: "d".to_string(),
+            tools: tools.iter().map(|t| t.to_string()).collect(),
+            ..Default::default()
+        };
+        let warnings = |agents| {
+            let config = NormalizedConfig {
+                agents,
+                ..Default::default()
+            };
+            make_adapter().warnings(tempfile::tempdir().unwrap().path(), &config)
+        };
+
+        let builtin = warnings(vec![agent("Generalist", &[])]);
+        assert_eq!(builtin.len(), 1, "{builtin:?}");
+        assert!(builtin[0].contains("agent generalist"), "{builtin:?}");
+
+        let dropped = warnings(vec![agent("reviewer", &["Read", "mcp__my_server"])]);
+        assert_eq!(dropped.len(), 1, "{dropped:?}");
+        assert!(dropped[0].contains("mcp__my_server"), "{dropped:?}");
+
+        let fine = ["mcp__my-server", "mcp__my_server__list", "mcp_*"];
+        assert!(warnings(vec![agent("reviewer", &fine)]).is_empty());
+    }
+
+    #[test]
+    fn test_gemini_md_beside_a_configured_context_file_is_warned_about() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join(".gemini")).unwrap();
+        std::fs::write(
+            root.join(".gemini/settings.json"),
+            r#"{"context":{"fileName":["AGENTS.md"]}}"#,
+        )
+        .unwrap();
+        let config = NormalizedConfig {
+            instructions: "Hello.".to_string(),
+            ..Default::default()
+        };
+        assert!(make_adapter().warnings(root, &config).is_empty());
+
+        std::fs::write(root.join("GEMINI.md"), "Old.\n").unwrap();
+        let warnings = make_adapter().warnings(root, &config);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("GEMINI.md"), "{warnings:?}");
+        // AGENTS.md carries the instructions: none are written to GEMINI.md.
+        assert!(make_adapter().generate(root, &config).unwrap().is_empty());
     }
 }

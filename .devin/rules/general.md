@@ -129,7 +129,7 @@ so conforme writes both agent layouts (terminal built-ins kept). Grok Build docs
 |---|---|---|
 | Claude, Kiro | `mcpServers` (`.mcp.json`, `.kiro/settings/mcp.json`) | `type: stdio/http/sse` (Kiro: SSE has no `type`); merged (keeps `oauth`, Kiro `autoApprove`/`disabledTools`, Claude `type: "sdk"` entries) |
 | Grok Build | `mcpServers` (`.cursor/mcp.json`) | `type: stdio` locally, no `type` on remote entries (SSE: `type: "sse"`); `${env:VAR}`; merged |
-| Zoo Code | `mcpServers` (inside `.roo/mcp.json`) | HTTP uses `type: streamable-http` (not `http`), SSE `type: "sse"`, no `env` on remote servers; merged (keeps Zoo's `alwaysAllow`/`disabledTools`) |
+| Zoo Code | `mcpServers` (inside `.roo/mcp.json`) | HTTP uses `type: streamable-http` (not `http`), SSE `type: "sse"`, no `env` on remote servers; a variable in the URL's scheme, host or port: server left out (warned), Zoo would load none; merged (keeps Zoo's `alwaysAllow`/`disabledTools`, `oauth` on HTTP only) |
 | Copilot | `servers` (inside `.vscode/mcp.json`) + `mcpServers` (inside `.github/mcp.json`) | VS Code forwards eligible servers from the first (`env` on stdio, `headers` on HTTP; keeps `inputs`/`sandbox`) and natively reads root `.mcp.json`, Copilot CLI reads root `.mcp.json` when present, otherwise the second (Claude Code shape); both generated settings merged, SSE as `type: "sse"` in both. The cloud agent reads no file: its servers are in the repository settings |
 | Devin | `mcpServers` (inside `.devin/mcp_config.json`) | No type field; remote `url` + `transport: http` (SSE: `transport: "sse"`); `${env:VAR}`; merged |
 | OpenCode | `mcp.servers` (inside `.opencode/opencode.jsonc` if it exists, else `.opencode/opencode.json`; never the root one) | OpenCode 2's native shape: `type: local/remote` (SSE is `remote` with a warning, read as HTTP); `disabled` toggle; `command` is a single array; env key is `environment` (local only); `{env:VAR}`, editor variables such as `${workspaceFolder}` kept verbatim; merged (preserves user keys and every other member of `mcp`: `mcp.timeout`, OpenCode 1 `mcp.<name>` entries); OpenCode 1 entries (`mcp.<name>`, `agent`) are neither read nor touched, in any config file |
@@ -200,7 +200,7 @@ OpenCode the first of `AGENTS.md` / `CLAUDE.md`, Kilo the first of
 `AGENTS.md` plus `.agents/skills` when `.vibe/skills` has none, DeepSeek the first of `AGENTS.md` /
 `CLAUDE.md` plus `.agents/skills` when `.dsh/skills` has none, Kiro `.agents/skills`
 when `.kiro/skills` has none, Gemini CLI its
-existing context files, Devin `global_rules.md` and `.windsurfrules`, Grok Build `.cursorrules`, Antigravity CLI the first of `AGENTS.md` / `GEMINI.md`, Zoo Code
+existing context files (`context.fileName` plus `GEMINI.md`, always loaded), Devin `global_rules.md` and `.windsurfrules`, Grok Build `.cursorrules`, Antigravity CLI the first of `AGENTS.md` / `GEMINI.md`, Zoo Code
 `.roorules`. With that tool as the source no target writes them
 (`sync::target_files` / `write_target`), `remove`/`migrate` never delete them,
 `gitignore install` never ignores them, and `target_config` treats a fallback
@@ -253,7 +253,7 @@ never delete it wholesale and `gitignore install` never ignores it.
 
 `AiToolAdapter::warnings(project_root, config)` names what the tool will not
 load as written (Kilo: `${VAR}` it cannot resolve, a root `opencode.json` it
-refuses; OpenCode: SSE servers; Vibe: built-in and reserved agent names, `${VAR}`, search and subagent tools it has no tool for; Codex, Zed, Zoo: references kept literal; Gemini, Kiro, Zoo, Antigravity: manual-only skills; Claude Code: frontmatter over 64 KB); `sync` and
+refuses; OpenCode: SSE servers; Vibe: built-in and reserved agent names, `${VAR}`, search and subagent tools it has no tool for; Codex, Zed, Zoo: references kept literal; Zoo: a URL it refuses; Gemini: an agent named `generalist`, every tool of a server with `_`, a `GEMINI.md` beside `context.fileName`; Gemini, Kiro, Zoo, Antigravity: manual-only skills; Claude Code: frontmatter over 64 KB); `sync` and
 `migrate` print them for every target.
 
 ### Sync algorithm
