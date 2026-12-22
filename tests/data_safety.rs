@@ -30,6 +30,11 @@ fn read(root: &Path, path: &str) -> String {
     fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
+/// The output names this file, with the separators of any platform.
+fn names(file: &str) -> impl Predicate<str> + '_ {
+    predicate::function(move |output: &str| output.replace('\\', "/").contains(file))
+}
+
 fn run(root: &Path, args: &[&str]) -> assert_cmd::assert::Assert {
     Command::cargo_bin("conforme")
         .unwrap()
@@ -231,7 +236,7 @@ fn test_migrate_keeps_the_agents_the_output_cannot_hold_as_they_are() {
             let args = ["migrate", "--source", source, "--output", output];
             run(dir.path(), &[&args[..], &["--dry-run"]].concat())
                 .success()
-                .stdout(predicate::str::contains(path).not());
+                .stdout(names(path).not());
             run(dir.path(), &args).success();
             assert_eq!(read(dir.path(), path), text, "{source} to {output}");
         }
@@ -300,7 +305,7 @@ fn test_remove_keeps_files_written_by_hand() {
         let before = snapshot(root);
         let mut shown = run(root, &["remove", tool]).success();
         for file in files {
-            shown = shown.stdout(predicate::str::contains(*file));
+            shown = shown.stdout(names(file));
         }
         shown
             .stdout(predicate::str::contains("Kept"))
@@ -463,17 +468,17 @@ fn test_instructions_the_source_dropped_are_out_of_sync() {
         write(root, "AGENTS.md", skill.as_bytes());
         run(root, &["sync"])
             .success()
-            .stderr(predicate::str::contains(file))
+            .stderr(names(file))
             .stdout(predicate::str::contains("already in sync").not());
         // It may be the user's: named, never deleted.
         assert!(read(root, file).contains("Obsolete."), "{tool}");
         run(root, &["check"])
             .failure()
-            .stdout(predicate::str::contains(file))
+            .stdout(names(file))
             .stdout(predicate::str::contains("to fix").not());
         run(root, &["diff"])
             .success()
-            .stdout(predicate::str::contains(file))
+            .stdout(names(file))
             .stdout(predicate::str::contains("All configs in sync").not());
         run(root, &["status"])
             .success()
