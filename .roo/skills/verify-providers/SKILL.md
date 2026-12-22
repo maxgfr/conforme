@@ -42,7 +42,7 @@ The registry is the source of truth, never a list written in this file:
 
 ```bash
 grep -n 'Box::new' src/adapters/mod.rs
-git log -1 --format='%as %s' --grep='verify-providers\|match upstream'   # date of the last audit
+grep -h 'Last verified online' docs/providers/*.md   # date of the last audit
 ```
 
 Done when: one audit row exists per registered adapter, the date of the last
@@ -292,17 +292,12 @@ files are committed. A value in clear in `.mcp.json` (gitignored) once leaked
 an API key through every target. Check the tracked files:
 
 ```bash
-git ls-files | grep -E '^\.[^/]+/.*(mcp|settings|config\.toml|hooks|marketplace)|^(\.opencode/)?opencode\.jsonc?$|^kilo\.jsonc?$|^\.mcp\.json$' \
-  | xargs grep -nE '"[^"]*([Kk]ey|[Tt]oken|[Ss]ecret|[Aa]uth)[^"]*"\s*[:=]\s*"[^"$\{][^"]*"' \
-  | grep -v '"authentication": "ON_' || echo "no literal secret"
+python3 .claude/skills/verify-providers/scripts/tracked_secrets.py .
 ```
 
-(A Codex marketplace entry's `"authentication": "ON_INSTALL"` is its install
-policy, not a credential.)
-
-Done when: no tracked file holds a credential in clear (every one is a
-`${VAR}` reference in that tool's syntax), and `validate` warns about such a
-value in the source.
+Done when: it exits 0 (every credential is a `${VAR}` reference in that
+tool's syntax; exit 2 means nothing was checked), and `validate` warns about
+such a value in the source.
 
 ## 9. Check every documentation link
 
@@ -310,19 +305,11 @@ A mechanical complement to step 3: a `200` only says the page exists, not
 that it still says what the doc cites.
 
 ```bash
-grep -oh 'https://[^ )>,`"]*' docs/providers/*.md docs/architecture.md README.md CLAUDE.md | sed 's/[?!.,:*_~]*$//' | sort -u > urls.txt
-awk '{print "url = \"" $0 "\"\noutput = \"/dev/null\""}' urls.txt > curl.cfg
-curl -K curl.cfg -sS -Z --parallel-max 6 -L -A 'Mozilla/5.0' --max-time 60 -w '%{http_code} %{url}\n' 2>/dev/null | sort | grep -v '^200'
+python3 .claude/skills/verify-providers/scripts/check_links.py docs/providers/*.md docs/*.md README.md CLAUDE.md
 ```
 
-The `sed` drops only the trailing punctuation GitHub leaves out of a bare
-link ("?, !, ., ,, :, *, _, and ~", https://github.github.com/gfm/); a `;`
-stays in the rendered link, so `https://…;` is a broken link: put a comma or a
-space after the URL. GitHub answers `429` under a burst and slow sites time
-out (`000`); retry those alone. An example endpoint in a config snippet (an MCP server URL) may
-answer `401`. Any other non-200 is a broken link: find the replacement on the
-vendor domain and fix it in step 11. Done when: the command prints nothing
-unexplained.
+A link it lists is broken: find the replacement on the vendor domain and fix
+it in step 11. Done when: it exits 0, or every link it lists is explained.
 
 ## 10. Classify every finding
 

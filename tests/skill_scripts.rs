@@ -1,0 +1,163 @@
+//! The gates of the `verify-providers` skill: each must tell "nothing found"
+//! from "nothing could be checked", which never exits 0.
+
+use assert_cmd::Command;
+use predicates::prelude::*;
+use std::fs;
+use std::path::{Path, PathBuf};
+use tempfile::TempDir;
+
+fn script(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(".claude/skills/verify-providers/scripts")
+        .join(name)
+}
+
+fn python(name: &str, args: &[&str]) -> assert_cmd::assert::Assert {
+    Command::new("python3")
+        .arg("-I")
+        .arg(script(name))
+        .args(args)
+        .assert()
+}
+
+fn repository(files: &[(&str, &str)]) -> TempDir {
+    let dir = TempDir::new().unwrap();
+    for (path, text) in files {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    for args in [&["init", "-q"][..], &["add", "-A"][..]] {
+        Command::new("git")
+            .args(args)
+            .current_dir(dir.path())
+            .assert()
+            .success();
+    }
+    dir
+}
+
+fn secrets(files: &[(&str, &str)]) -> assert_cmd::assert::Assert {
+    let dir = repository(files);
+    python("tracked_secrets.py", &[dir.path().to_str().unwrap()])
+}
+
+#[test]
+fn test_secrets_finds_a_literal_in_every_format_without_printing_it() {
+    // The quoted-key pattern the skill used to spell out missed TOML.
+    for (path, text, line) in [
+        (
+            ".codex/config.toml",
+            "[mcp_servers.a.env]\nAPI_KEY = \"sk-9999\"\n",
+            2,
+        ),
+        (
+            ".codex/config.toml",
+            "[mcp_servers.a]\nenv = { API_KEY = \"sk-9999\" }\n",
+            2,
+        ),
+        (
+            ".cursor/mcp.json",
+            "{\"mcpServers\": {\"a\": {\"headers\": {\n\"Authorization\": \"Bearer sk-9999\"}}}}\n",
+            2,
+        ),
+        (
+            ".vibe/config.toml",
+            "[mcp_servers.auth]\n'api_token' = 'sk-9999'\n",
+            2,
+        ),
+    ] {
+        secrets(&[(path, text)])
+            .code(1)
+            .stdout(predicate::str::contains(format!("{path}:{line}:")))
+            .stdout(predicate::str::contains("sk-9999").not());
+    }
+}
+
+#[test]
+fn test_secrets_accepts_references_and_plain_settings() {
+    secrets(&[
+        (
+            ".cursor/mcp.json",
+            "{\"Authorization\": \"Bearer ${env:TOKEN}\", \"API_KEY\": \"${API_KEY}\"}\n",
+        ),
+        (
+            ".opencode/opencode.json",
+            "{\"Authorization\": \"Bearer {env:TOKEN}\"}\n",
+        ),
+        (
+            ".codex/config.toml",
+            "bearer_token_env_var = \"TOKEN\"\nenv_vars = [\"API_KEY\"]\n",
+        ),
+        (
+            ".vibe/config.toml",
+            "[mcp_servers.auth]\ntype = \"static\"\napi_key_env = \"TOKEN\"\napi_key_format = \"Bearer {token}\"\napi_key_header = \"Authorization\"\n",
+        ),
+        (
+            ".agents/plugins/marketplace.json",
+            "{\"policy\": {\"authentication\": \"ON_INSTALL\"}}\n",
+        ),
+    ])
+    .success()
+    .stdout(predicate::str::contains("5 file(s)"));
+}
+
+#[test]
+fn test_secrets_does_not_pass_when_it_read_nothing() {
+    secrets(&[("README.md", "hi\n")]).code(2);
+    let dir = TempDir::new().unwrap();
+    python("tracked_secrets.py", &[dir.path().to_str().unwrap()]).code(2);
+}
+
+#[test]
+fn test_links_does_not_pass_when_it_read_nothing() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.md"), "no link\n").unwrap();
+    python(
+        "check_links.py",
+        &[dir.path().join("a.md").to_str().unwrap()],
+    )
+    .code(2);
+    python(
+        "check_links.py",
+        &[dir.path().join("b.md").to_str().unwrap()],
+    )
+    .code(2);
+}
+
+#[test]
+fn test_links_reports_an_unreachable_page() {
+    // `.invalid` never resolves (RFC 2606): the same result with no network.
+    let dir = TempDir::new().unwrap();
+    let doc = dir.path().join("a.md");
+    fs::write(&doc, "See https://example.invalid/page.\n").unwrap();
+    python("check_links.py", &[doc.to_str().unwrap()])
+        .code(1)
+        .stdout(predicate::str::contains("https://example.invalid/page\n"));
+}
+
+#[cfg(unix)]
+#[test]
+fn test_uncited_pages_fails_when_an_index_was_not_read() {
+    // Every index refused: "0 uncited" for a site nobody read, exit 0.
+    let dir = repository(&[("docs/providers/zed.md", "https://zed.dev/docs/ai\n")]);
+    let bin = dir.path().join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let curl = bin.join("curl");
+    fs::write(&curl, "#!/bin/sh\nexit 6\n").unwrap();
+    Command::new("chmod")
+        .arg("+x")
+        .arg(&curl)
+        .assert()
+        .success();
+    Command::new("bash")
+        .arg(script("uncited_pages.sh"))
+        .arg(dir.path())
+        .arg(dir.path().join("out"))
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .assert()
+        .code(1)
+        .stdout(predicate::str::contains("not read"))
+        .stdout(predicate::str::contains("0 uncited").not());
+}

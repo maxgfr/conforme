@@ -4,7 +4,8 @@
 #
 # Usage: uncited_pages.sh <project_root> <output_dir>
 # Writes <output_dir>/<site>.all (every page) and <site>.new (candidates), and
-# prints the counts. Candidates are leads: open each before citing it.
+# prints the counts. Candidates are leads: open each before citing it. Exits 1
+# when an index was not read: what that vendor added is unknown, not nothing.
 set -u
 root=${1:?project root}
 out=${2:?output directory}
@@ -19,12 +20,17 @@ grep -oh 'https://[^ )>,`"]*' "$root"/docs/providers/*.md | normalize > "$out/ci
 topics='rule|skill|agent|mcp|config|setting|instruction|memory|steering|context|custom|mode|hook|command|prompt|trust|permission|plugin|extension|cli'
 skip='/(zh|ja|ko|fr|de|es|pt|ru|it|tr|id|pl|vi|uk|zh-cn|zh-tw|pt-br)(/|$)|blog|pricing'
 
+failed=0
 # One docs index per vendor; add a line when an adapter is added. An optional
 # third field keeps only the pages under that URL prefix (a site-wide sitemap).
 while read -r site url prefix; do
   curl -sS -A 'Mozilla/5.0' --max-time 60 -L "$url" 2>/dev/null \
     | grep -oE 'https://[^ <>"()]*' | grep -F "${prefix:-https://}" | normalize > "$out/$site.all"
-  [ -s "$out/$site.all" ] || echo "$site: no page read from $url (find its current docs index)" >&2
+  if [ ! -s "$out/$site.all" ]; then
+    printf '%-10s not read: %s (find its current docs index)\n' "$site" "$url"
+    failed=1
+    continue
+  fi
   grep -iE "$topics" "$out/$site.all" | grep -viE "$skip" | grep -vxFf "$out/cited.txt" > "$out/$site.new"
   printf '%-10s %5s pages, %4s uncited on topic\n' "$site" "$(wc -l < "$out/$site.all")" "$(wc -l < "$out/$site.new")"
 done <<'SITES'
@@ -43,3 +49,4 @@ zoocode https://docs.zoocode.dev/sitemap.xml
 vibe https://docs.mistral.ai/sitemap.xml https://docs.mistral.ai/vibe/
 SITES
 echo "DeepSeek Harness has no docs index: browse its developer docs and the repository's docs/ tree."
+exit $failed
