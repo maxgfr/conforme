@@ -3618,7 +3618,11 @@ fn migrated_agents_md(
         staying,
         &merged,
     )?);
-    let text_kept = contents_match(&existing, &content)
+    // The one `sync` generated from this very source holds nothing of the
+    // user's: `sync` itself rewrites it, and it adds a title and a marker the
+    // source does not have.
+    let text_kept = markdown::generated_from(&existing) == Some(source.id())
+        || contents_match(&existing, &content)
         || old.as_ref().is_some_and(|old| text_is_covered(old, config));
     if !text_kept {
         bail!(

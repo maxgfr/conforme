@@ -2934,6 +2934,35 @@ fn test_migrate_refuses_to_overwrite_a_different_agents_md() {
 }
 
 #[test]
+fn test_migrate_replaces_the_agents_md_sync_generated_from_the_source() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".claude/rules")).unwrap();
+    fs::create_dir_all(root.join(".opencode")).unwrap();
+    fs::write(root.join("CLAUDE.md"), "Use tabs.\n").unwrap();
+    fs::write(
+        root.join(".claude/rules/typescript.md"),
+        "---\npaths: \"**/*.ts\"\n---\n\nNo any.\n",
+    )
+    .unwrap();
+    fs::write(root.join(".conformerc.toml"), "source = \"claude\"\n").unwrap();
+    run(root, &["sync"]).success();
+    assert!(root.join("AGENTS.md").exists());
+
+    run(
+        root,
+        &["migrate", "--source", "claude", "--output", "opencode"],
+    )
+    .success();
+
+    let agents_md = fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    assert!(agents_md.contains("Use tabs."), "{agents_md}");
+    assert!(agents_md.contains("## Rule: typescript"), "{agents_md}");
+    assert!(agents_md.contains("No any."), "{agents_md}");
+    assert!(!root.join("CLAUDE.md").exists());
+}
+
+#[test]
 fn test_migrate_keeps_what_the_output_cannot_hold() {
     // A skill's text files travel with it; a file conforme cannot carry (not
     // text) keeps its folder in place; Zed has no agents, so they stay.
