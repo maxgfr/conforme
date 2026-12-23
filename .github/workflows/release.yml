@@ -123,3 +123,22 @@ jobs:
             --clobber
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # semantic-release left the release as a draft: "latest" is the previous version until this
+      # step. After a failed or cancelled build, "Re-run failed jobs" on this run finishes the
+      # release ("Re-run all jobs" does not: its tag exists, so semantic-release finds nothing to
+      # do). A version older than the current latest is published without taking its place.
+      - name: Publish the release once every file is there
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.release.outputs.version }}
+        run: |
+          uploaded=$(gh release view "$TAG" --json assets --jq '.assets[] | select(.state == "uploaded") | .name')
+          for file in conforme-{macos,linux}-{arm64,x64} conforme-windows-{arm64,x64}.exe; do
+            grep -qxF -- "$file" <<< "$uploaded" || { echo "::error::$TAG is not complete: $file is missing"; exit 1; }
+          done
+          current=$(gh release view --json tagName --jq .tagName)
+          latest=false
+          [ "$(printf '%s\n' "$current" "$TAG" | sort -V | tail -n 1)" != "$TAG" ] || latest=true
+          gh release edit "$TAG" --draft=false --latest="$latest"
