@@ -557,6 +557,27 @@ pub fn contents_match(a: &str, b: &str) -> bool {
     a == b || a.replace("\r\n", "\n") == b.replace("\r\n", "\n")
 }
 
+/// Let a script (its first line says what runs it) be run where it is copied:
+/// a skill calls the ones it bundles by their path. A file system without
+/// that permission does not stop the sync.
+#[cfg(unix)]
+fn allow_running(path: &Path, content: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    if !content.starts_with("#!") {
+        return;
+    }
+    if let Ok(metadata) = std::fs::metadata(path) {
+        let mut permissions = metadata.permissions();
+        if permissions.mode() & 0o111 != 0o111 {
+            permissions.set_mode(permissions.mode() | 0o111);
+            std::fs::set_permissions(path, permissions).ok();
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn allow_running(_path: &Path, _content: &str) {}
+
 /// Write a file only if its content differs from what's already on disk.
 pub fn write_if_changed(path: &Path, content: &str, report: &mut WriteReport) -> Result<()> {
     if let Some(parent) = path.parent() {
@@ -566,12 +587,14 @@ pub fn write_if_changed(path: &Path, content: &str, report: &mut WriteReport) ->
     if path.exists() {
         let existing = std::fs::read_to_string(path)?;
         if contents_match(&existing, content) {
+            allow_running(path, content);
             report.files_unchanged.push(path.to_path_buf());
             return Ok(());
         }
     }
 
     std::fs::write(path, content)?;
+    allow_running(path, content);
     report.files_written.push(path.to_path_buf());
     Ok(())
 }

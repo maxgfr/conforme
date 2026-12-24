@@ -690,3 +690,44 @@ fn test_remove_keeps_the_codex_settings_of_a_skill_written_by_hand() {
     assert!(read(root, ".agents/skills/ship/agents/openai.yaml").contains("display_name: Mine"));
     assert!(!root.join(".agents/skills/ship/SKILL.md").exists());
 }
+
+// ===== bundled scripts =====
+
+#[cfg(unix)]
+#[test]
+fn test_the_script_of_a_skill_can_still_be_run_in_its_copies() {
+    use std::os::unix::fs::PermissionsExt;
+    let runs = |path: std::path::PathBuf| {
+        fs::metadata(path).unwrap().permissions().mode() & 0o111 == 0o111
+    };
+    let dir = project(&[
+        ("CLAUDE.md", "Intro.\n"),
+        (
+            ".claude/skills/ship/SKILL.md",
+            "---\nname: ship\ndescription: Ship\n---\nRun `scripts/ship.sh`.\n",
+        ),
+        (
+            ".claude/skills/ship/scripts/ship.sh",
+            "#!/bin/sh\necho ok\n",
+        ),
+        (".claude/skills/ship/notes.txt", "Notes.\n"),
+        // A copy an earlier version wrote.
+        (
+            ".cursor/skills/ship/scripts/ship.sh",
+            "#!/bin/sh\necho ok\n",
+        ),
+        (".codex/", ""),
+    ]);
+    let root = dir.path();
+    let script = root.join(".claude/skills/ship/scripts/ship.sh");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    run(root, &["sync", "--from", "claude"]).success();
+    for copy in [".agents/skills/ship", ".cursor/skills/ship"] {
+        assert!(runs(root.join(copy).join("scripts/ship.sh")), "{copy}");
+        assert!(!runs(root.join(copy).join("notes.txt")), "{copy}");
+    }
+    // `migrate` deletes the original: the copy is all that is left.
+    run(root, &["migrate", "--source", "claude", "--output", "kiro"]).success();
+    assert!(!script.exists());
+    assert!(runs(root.join(".kiro/skills/ship/scripts/ship.sh")));
+}
