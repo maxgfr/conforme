@@ -2935,6 +2935,15 @@ pub fn run_migrate(
             &lost,
         )?);
     }
+    for path in hidden_agent_files(project_root, source_adapter.as_ref(), &config)? {
+        eprintln!(
+            "  {} {} is kept: {} has another agent of that name, and only that one is migrated",
+            "!".yellow(),
+            path.strip_prefix(project_root).unwrap_or(&path).display(),
+            source_adapter.name()
+        );
+        kept_paths.insert(path);
+    }
     // An output file reached through a link into the source's files
     // (`AGENTS.md -> CLAUDE.md`, `.kiro/steering -> ../.claude/rules`) would
     // be written into a file that is deleted below, or that the source tool
@@ -3848,6 +3857,66 @@ fn lost_agent_files(
         }
     }
     Ok(files)
+}
+
+/// The agent files of the source that share their name with another one and
+/// say something else: only one of them was read (Grok Build has
+/// `.cursor/agents/` for its window and `.grok/agents/` for its terminal), so
+/// the others are nowhere in `config`.
+fn hidden_agent_files(
+    project_root: &Path,
+    source: &dyn AiToolAdapter,
+    config: &NormalizedConfig,
+) -> Result<Vec<std::path::PathBuf>> {
+    let only_agents = NormalizedConfig {
+        agents: config.agents.clone(),
+        ..Default::default()
+    };
+    let generated = source.generate(project_root, &only_agents)?;
+    let mut by_name: std::collections::BTreeMap<String, Vec<(std::path::PathBuf, String)>> =
+        Default::default();
+    for dir in source.managed_directories(project_root) {
+        if !generated
+            .iter()
+            .any(|(path, _)| path.starts_with(&dir.path))
+        {
+            continue;
+        }
+        for path in migrated_files(&dir)? {
+            let text = crate::config::read_text(&path)?;
+            if let Some(name) = item_names(&path, &path).pop() {
+                by_name.entry(name).or_default().push((path, text));
+            }
+        }
+    }
+    let mut hidden = Vec::new();
+    for (name, files) in by_name {
+        if files
+            .iter()
+            .all(|(_, text)| contents_match(text, &files[0].1))
+        {
+            continue;
+        }
+        let read = config
+            .agents
+            .iter()
+            .find(|agent| crate::config::sanitize_name(&agent.name) == name)
+            .and_then(|agent| {
+                files.iter().find(|(_, text)| {
+                    crate::frontmatter::parse(text)
+                        .is_ok_and(|(_, body)| body.trim() == agent.content.trim())
+                })
+            })
+            .map(|(_, text)| text.clone());
+        // When none can be told to be the one read, they all stay.
+        hidden.extend(
+            files
+                .into_iter()
+                .filter(|(_, text)| !read.as_ref().is_some_and(|read| contents_match(read, text)))
+                .map(|(path, _)| path),
+        );
+    }
+    Ok(hidden)
 }
 
 /// The names the skill or agent in `file` may go by: the one its file or

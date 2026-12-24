@@ -613,3 +613,29 @@ fn test_migrate_adds_nothing_from_a_context_file_agents_md_covers() {
         assert_eq!(read(dir.path(), "AGENTS.md"), "Shared text.\n");
     }
 }
+
+#[test]
+fn test_migrate_keeps_an_agent_hidden_by_another_of_the_same_name() {
+    // Grok Build has two agent directories: the terminal's own definition was
+    // deleted, though only the Agents Window's was carried over.
+    let agent = |text: &str| format!("---\nname: reviewer\ndescription: Review\n---\n{text}\n");
+    let dir = project(&[
+        (".cursor/agents/reviewer.md", &agent("In the window.")),
+        (".grok/agents/reviewer.md", &agent("In the terminal.")),
+        (".cursor/agents/same.md", "---\nname: same\n---\nSame.\n"),
+        (".grok/agents/same.md", "---\nname: same\n---\nSame.\n"),
+    ]);
+    let root = dir.path();
+    run(root, &["migrate", "--source", "grok", "--output", "claude"])
+        .success()
+        .stderr(names(".grok/agents/reviewer.md"));
+    assert!(read(root, ".claude/agents/reviewer.md").contains("In the window."));
+    assert!(read(root, ".grok/agents/reviewer.md").contains("In the terminal."));
+    for carried in [
+        ".cursor/agents/reviewer.md",
+        ".cursor/agents/same.md",
+        ".grok/agents/same.md",
+    ] {
+        assert!(!root.join(carried).exists(), "{carried}");
+    }
+}
