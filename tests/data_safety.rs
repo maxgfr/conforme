@@ -639,3 +639,26 @@ fn test_migrate_keeps_an_agent_hidden_by_another_of_the_same_name() {
         assert!(!root.join(carried).exists(), "{carried}");
     }
 }
+
+#[test]
+fn test_migrate_keeps_notes_named_like_an_agent_found_elsewhere() {
+    // The notes are no agent, but they sit where conforme would write one.
+    let dir = project(&[
+        (
+            ".claude/agents/team/r.md",
+            "---\nname: reviewer\ndescription: Review\n---\nReview.\n",
+        ),
+        (".claude/agents/reviewer.md", "Notes on the reviewer.\n"),
+    ]);
+    let root = dir.path();
+    let migrate = ["migrate", "--source", "claude", "--output", "grok"];
+    run(root, &[&migrate[..], &["--dry-run"]].concat())
+        .success()
+        .stdout(names(".claude/agents/reviewer.md").not());
+    run(root, &migrate).success();
+    assert_eq!(
+        read(root, ".claude/agents/reviewer.md"),
+        "Notes on the reviewer.\n"
+    );
+    assert!(!root.join(".claude/agents/team/r.md").exists());
+}

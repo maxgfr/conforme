@@ -3006,8 +3006,21 @@ pub fn run_migrate(
     let walk = std::cell::RefCell::new(LinkWalk::new(project_root));
     let staying_resolved = std::cell::OnceCell::new();
     let canonical_root = std::fs::canonicalize(project_root).ok();
+    // A file the source does not load (notes beside Claude Code's agents) is
+    // not one of its own, even where conforme would write an agent.
+    let kept_dirs: Vec<adapters::ManagedDir> = source_adapter
+        .managed_directories(project_root)
+        .into_iter()
+        .filter(|dir| dir.keep.is_some())
+        .collect();
+    let is_users = |path: &Path| {
+        kept_dirs
+            .iter()
+            .any(|dir| path.starts_with(&dir.path) && dir.keep.is_some_and(|keep| keep(path)))
+    };
     let is_kept = |path: &std::path::PathBuf| {
         if kept_paths.contains(path)
+            || is_users(path)
             || staying_dirs.iter().any(|dir| path.starts_with(dir))
             || uncarried_skill_dirs.iter().any(|dir| path.starts_with(dir))
         {
