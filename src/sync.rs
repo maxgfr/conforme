@@ -929,6 +929,11 @@ fn refuse_hand_written_agents_md(
                 .iter()
                 .map(|m| format!("MCP server {}", m.name)),
         )
+        .chain(
+            old.iter()
+                .flat_map(|old| sections_that_differ(old, config))
+                .map(|section| format!("{section}, with other content")),
+        )
         .collect();
     if old.is_some_and(|old| text_is_covered(&old, config)) && lost.is_empty() {
         return Ok(());
@@ -3623,7 +3628,9 @@ fn migrated_agents_md(
     // source does not have.
     let text_kept = markdown::generated_from(&existing) == Some(source.id())
         || contents_match(&existing, &content)
-        || old.as_ref().is_some_and(|old| text_is_covered(old, config));
+        || old.as_ref().is_some_and(|old| {
+            text_is_covered(old, config) && sections_that_differ(old, config).is_empty()
+        });
     if !text_kept {
         bail!(
             "{} keeps its instructions in AGENTS.md, which already exists and differs from what {} holds. \
@@ -3673,6 +3680,55 @@ fn sections_missing_from(config: &NormalizedConfig, old: &NormalizedConfig) -> N
         }
     }
     missing
+}
+
+/// The skill, agent and MCP sections of `old` that `config` holds under the
+/// same name with other content: that content is nowhere else. A server
+/// written with a variable is not compared, since each tool spells it its own
+/// way.
+fn sections_that_differ(old: &NormalizedConfig, config: &NormalizedConfig) -> Vec<String> {
+    let same =
+        |a: &str, b: &str| crate::config::sanitize_name(a) == crate::config::sanitize_name(b);
+    let normalize = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let covers = |new: &str, old: &str| normalize(new).contains(&normalize(old));
+    let target = |server: &crate::config::NormalizedMcpServer| match &server.transport {
+        crate::config::McpTransport::Stdio { command, args } => {
+            format!("{command} {}", args.join(" "))
+        }
+        crate::config::McpTransport::Http { url, .. }
+        | crate::config::McpTransport::Sse { url, .. } => url.clone(),
+    };
+    let has_variable = |text: &str| text.contains("${") || text.contains("{env:");
+    let mut differing = Vec::new();
+    for skill in &old.skills {
+        let mut found = config.skills.iter().filter(|s| same(&s.name, &skill.name));
+        if found
+            .next()
+            .is_some_and(|s| !covers(&s.content, &skill.content))
+        {
+            differing.push(format!("skill {}", skill.name));
+        }
+    }
+    for agent in &old.agents {
+        let mut found = config.agents.iter().filter(|a| same(&a.name, &agent.name));
+        if found
+            .next()
+            .is_some_and(|a| !covers(&a.content, &agent.content))
+        {
+            differing.push(format!("agent {}", agent.name));
+        }
+    }
+    for server in &old.mcp_servers {
+        let old = target(server);
+        let mut found = config.mcp_servers.iter().filter(|s| s.name == server.name);
+        if found.next().is_some_and(|s| {
+            let new = target(s);
+            old != new && !has_variable(&old) && !has_variable(&new)
+        }) {
+            differing.push(format!("MCP server {}", server.name));
+        }
+    }
+    differing
 }
 
 /// The skill folders of a skills directory, at any depth when the tool scans
