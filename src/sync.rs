@@ -2268,18 +2268,21 @@ pub fn run_remove(project_root: &Path, tools: &[String], verbose: bool) -> Resul
 
 /// Whether the file at `path`, which conforme would generate with `content`,
 /// is conforme's: it holds that content, or sits in a skill or plugin folder
-/// marked as conforme's copy. Any other file there is the user's.
+/// marked as conforme's copy. Any other file there is the user's, and so is a
+/// Codex sidecar holding settings conforme only kept.
 fn is_conformes_file(project_root: &Path, path: &Path, content: &str) -> bool {
-    std::fs::read_to_string(path).is_ok_and(|existing| contents_match(&existing, content))
-        || path
-            .ancestors()
-            .skip(1)
-            .take_while(|dir| *dir != project_root)
-            .any(|dir| {
-                [crate::skills::SKILL_MARKER, crate::plugins::PLUGIN_MARKER]
-                    .iter()
-                    .any(|marker| dir.join(marker).is_file())
-            })
+    std::fs::read_to_string(path).is_ok_and(|existing| {
+        contents_match(&existing, content)
+            && !crate::skills::has_own_codex_settings(path, &existing)
+    }) || path
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| *dir != project_root)
+        .any(|dir| {
+            [crate::skills::SKILL_MARKER, crate::plugins::PLUGIN_MARKER]
+                .iter()
+                .any(|marker| dir.join(marker).is_file())
+        })
 }
 
 /// The source `check` and `diff` compare against, refused where `sync` would

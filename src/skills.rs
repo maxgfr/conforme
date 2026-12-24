@@ -480,6 +480,21 @@ fn invocation_policy(
     Ok(Some((path, serde_norway::to_string(&fields)?)))
 }
 
+/// Whether the file at `path` is a skill's `agents/openai.yaml` that holds
+/// more than the policy conforme writes there (`interface`, `dependencies`):
+/// [`invocation_policy`] keeps those settings, which are the user's.
+pub(crate) fn has_own_codex_settings(path: &Path, text: &str) -> bool {
+    path.ends_with("agents/openai.yaml")
+        && serde_norway::from_str::<BTreeMap<String, serde_norway::Value>>(text).map_or(
+            true,
+            |fields| {
+                fields.iter().any(|(key, value)| {
+                    key != "policy" || value.as_mapping().is_none_or(|policy| policy.len() > 1)
+                })
+            },
+        )
+}
+
 /// Read `<dir>/*.md` agent files into `NormalizedAgent`s (the common frontmatter
 /// subset: `name`, `description`, `model`, `tools`). Used by adapters whose
 /// subagents live one-per-markdown-file. `recursive` follows sub-directories,

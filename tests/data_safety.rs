@@ -662,3 +662,31 @@ fn test_migrate_keeps_notes_named_like_an_agent_found_elsewhere() {
     );
     assert!(!root.join(".claude/agents/team/r.md").exists());
 }
+
+// ===== remove =====
+
+#[test]
+fn test_remove_keeps_the_codex_settings_of_a_skill_written_by_hand() {
+    let dir = project(&[
+        (
+            "AGENTS.md",
+            "Intro.\n\n## Skill: ship\n<!-- description: Ship -->\n\nThe steps.\n",
+        ),
+        (".codex/", ""),
+        (
+            ".agents/skills/ship/SKILL.md",
+            "---\nname: ship\ndescription: Ship\n---\nThe steps.\n",
+        ),
+        (
+            ".agents/skills/ship/agents/openai.yaml",
+            "interface:\n  display_name: Mine\n",
+        ),
+    ]);
+    let root = dir.path();
+    run(root, &["sync"]).success();
+    run(root, &["remove", "codex"])
+        .success()
+        .stdout(names(".agents/skills/ship/agents/openai.yaml"));
+    assert!(read(root, ".agents/skills/ship/agents/openai.yaml").contains("display_name: Mine"));
+    assert!(!root.join(".agents/skills/ship/SKILL.md").exists());
+}
