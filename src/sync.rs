@@ -1146,6 +1146,43 @@ fn rules_outside_agents_md(
         .collect())
 }
 
+/// The instruction files a source reads beside AGENTS.md (Gemini CLI
+/// `GEMINI.md`, `.claude/AGENTS.md`), each as an always-active rule named
+/// after it, unless `agents_md` holds the same text or the file only imports
+/// it.
+fn instructions_outside_agents_md(
+    project_root: &Path,
+    source: &dyn AiToolAdapter,
+    agents_md: &str,
+) -> Result<Vec<crate::config::NormalizedRule>> {
+    let normalize = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let covered = normalize(agents_md);
+    let agents_md_path = project_root.join("AGENTS.md");
+    let mut rules = Vec::new();
+    for path in source.source_files(project_root) {
+        if path == agents_md_path
+            || !path.is_file()
+            || path.extension().is_none_or(|extension| extension != "md")
+        {
+            continue;
+        }
+        let text = crate::config::read_text(&path)?;
+        if beside_agents_md_import(&text) == Some(false) || covered.contains(&normalize(&text)) {
+            continue;
+        }
+        rules.push(crate::config::NormalizedRule {
+            name: path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string(),
+            content: text.trim().to_string(),
+            activation: crate::config::ActivationMode::Always,
+        });
+    }
+    Ok(rules)
+}
+
 /// Warn about each rule the source holds outside AGENTS.md that `target`,
 /// which reads only AGENTS.md, will never see: AGENTS.md is the source's own
 /// file, so sync does not rewrite it.
@@ -3544,11 +3581,20 @@ fn migrated_agents_md(
         // output cannot hold join them as `## Rule:` sections, or migrate
         // would delete them into nothing. AGENTS.md is the user's own file:
         // its text is kept exactly and the rules are only appended.
-        let missing = rules_outside_agents_md(held, project_root, source, output, config)?;
+        // So does the text of the other instruction files it reads beside
+        // AGENTS.md (Gemini CLI `GEMINI.md`).
+        let existing = std::fs::read_to_string(&path)?;
+        let mut missing = instructions_outside_agents_md(project_root, source, &existing)?;
+        missing.extend(rules_outside_agents_md(
+            held,
+            project_root,
+            source,
+            output,
+            config,
+        )?);
         if missing.is_empty() {
             return Ok(none());
         }
-        let existing = std::fs::read_to_string(&path)?;
         let mut taken: std::collections::HashSet<String> = parse_agents_md_flat(&existing)?
             .rules
             .iter()
