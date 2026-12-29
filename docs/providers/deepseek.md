@@ -2,7 +2,7 @@
 
 > DeepSeek's open-source agent harness (`dsh`), in preview. Source: `--from deepseek`
 
-**Last verified online:** 2026-12-13, against DeepSeek Harness v0.3.0-rc.1 (https://github.com/deepseek-ai/deepseek-harness/releases)
+**Last verified online:** 2026-12-29, against DeepSeek Harness v0.4.1-alpha.1 (https://github.com/deepseek-ai/deepseek-harness/releases)
 
 ## Official docs
 
@@ -178,5 +178,8 @@ no default composition mounts them, so conforme writes no hooks for it.
 - Since v0.2.2-alpha.2 the `maxBytes` budget applies to each instruction chain, global and project ("Budget global and project AGENTS.md chains separately"; `packages/context/agent-instructions/README.md`: "Cap on each instruction chain")
 
 ## Live check
+
+2026-12-29: v0.4.1-alpha.1, tagged source and documentation only, no runtime witness. The project instruction and skill paths are unchanged; the MCP import still reads only user-level files (`docs/subsystems/boot.md`: "List the MCP servers that five user-level files hold").
+
 
 2026-12-07: project format verified from upstream documentation and tagged source; no native CLI runtime witness in this audit.

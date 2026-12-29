@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 use crate::adapters::{AiToolAdapter, ManagedDir};
@@ -77,6 +78,38 @@ fn rule_files(project_root: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+/// Merge the `mcp` object of a later config file as Kilo does (`mergeProject`,
+/// `packages/opencode/src/kilocode/config/config.ts`): by name and field by
+/// field, except that a server of another type keeps only its switch and
+/// timeout, and one sent to another URL loses its headers.
+fn merge_servers(servers: &mut serde_json::Map<String, Value>, later: &Value) {
+    for (name, entry) in later.as_object().into_iter().flatten() {
+        let Some(base) = servers
+            .get_mut(name)
+            .filter(|b| b.is_object() && entry.is_object())
+        else {
+            // `null` removes the server.
+            if entry.is_null() {
+                servers.remove(name);
+            } else {
+                servers.insert(name.clone(), entry.clone());
+            }
+            continue;
+        };
+        let changes = |key: &str| entry.get(key).is_some_and(|v| base.get(key) != Some(v));
+        let (retyped, moved) = (changes("type"), changes("url"));
+        if let Some(fields) = base.as_object_mut() {
+            if retyped {
+                fields.retain(|key, _| key == "enabled" || key == "timeout");
+            } else if moved {
+                fields.remove("headers");
+                fields.remove("oauth");
+            }
+        }
+        crate::json_settings::merge_deep(base, entry);
+    }
+}
+
 /// An agent file Kilo loads as a built-in agent's override, not an agent.
 fn is_builtin_agent_file(path: &Path) -> bool {
     path.file_stem()
@@ -143,6 +176,19 @@ impl AiToolAdapter for KiloAdapter {
                 ));
             }
         }
+        let mut layers = crate::skills::AgentLayers::default();
+        for name in LOADED_CONFIG_FILES {
+            if let Ok(Some(root)) = crate::json_settings::load(&project_root.join(name)) {
+                if let Some(agents) = root.get("agent") {
+                    layers.add_entries(agents);
+                }
+            }
+        }
+        warnings.extend(crate::skills::turned_off_warnings(
+            &layers,
+            &config.agents,
+            "Kilo's config (`disable`)",
+        ));
         for server in &config.mcp_servers {
             let mut strings: Vec<&String> = match &server.transport {
                 crate::config::McpTransport::Stdio { command, args } => {
@@ -201,43 +247,33 @@ impl AiToolAdapter for KiloAdapter {
             }
         }
 
-        let mut agents: Vec<crate::config::NormalizedAgent> = Vec::new();
-        for base in [".kilo", ".kilocode"] {
-            for dir in ["agents", "agent"] {
-                for agent in
-                    crate::skills::read_agents_from_dir(&project_root.join(base).join(dir), true)?
-                {
-                    if !crate::mcp::is_kilo_builtin_agent(&agent.name)
-                        && !agents.iter().any(|a| a.name == agent.name)
-                    {
-                        agents.push(agent);
-                    }
+        // Later layers override earlier ones, field by field: the config
+        // files, `.kilocode/` and its agent files, then `.kilo/` and its own.
+        let mut layers = crate::skills::AgentLayers::default();
+        let mut servers = serde_json::Map::new();
+        for base in ["", ".kilocode", ".kilo"] {
+            for name in LOADED_CONFIG_FILES
+                .iter()
+                .filter(|name| name.rsplit_once('/').map_or("", |(dir, _)| dir) == base)
+            {
+                let Some(root) = crate::json_settings::load(&project_root.join(name))? else {
+                    continue;
+                };
+                if let Some(mcp) = root.get("mcp") {
+                    merge_servers(&mut servers, mcp);
+                }
+                if let Some(agents) = root.get("agent") {
+                    layers.add_entries(agents);
+                }
+            }
+            if !base.is_empty() {
+                for dir in ["agent", "agents"] {
+                    layers.add_dir(&project_root.join(base).join(dir))?;
                 }
             }
         }
-
-        // Later config files override earlier ones, server by server.
-        let mut mcp_servers: Vec<crate::config::NormalizedMcpServer> = Vec::new();
-        for name in LOADED_CONFIG_FILES {
-            let Some(root) = crate::json_settings::load(&project_root.join(name))? else {
-                continue;
-            };
-            if let Some(mcp) = root.get("mcp") {
-                for server in crate::mcp::KILO_SHAPE.read(mcp) {
-                    mcp_servers.retain(|s| s.name != server.name);
-                    mcp_servers.push(server);
-                }
-            }
-            if let Some(agent) = root.get("agent") {
-                for agent in crate::mcp::parse_opencode_agent_object(agent) {
-                    if !crate::mcp::is_kilo_builtin_agent(&agent.name)
-                        && !agents.iter().any(|a| a.name == agent.name)
-                    {
-                        agents.push(agent);
-                    }
-                }
-            }
-        }
+        let agents = layers.finish(crate::mcp::is_kilo_builtin_agent);
+        let mcp_servers = crate::mcp::KILO_SHAPE.read(&servers.into());
 
         let mut config = crate::markdown::read_native_agents_md(
             project_root,
@@ -318,6 +354,90 @@ mod tests {
             .generate(Path::new("/tmp/test"), &NormalizedConfig::default())
             .unwrap();
         assert!(files.is_empty());
+    }
+
+    fn read_project(files: &[(&str, &str)]) -> NormalizedConfig {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, text) in files {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        KiloAdapter.read(dir.path()).unwrap()
+    }
+
+    /// Kilo merges its layers field by field, then drops an agent whose
+    /// `disable` is true (`packages/opencode/src/agent/agent.ts`, v7.11.3).
+    #[test]
+    fn test_read_leaves_out_the_agents_kilo_turns_off() {
+        let file = "---\ndescription: Review\n---\nReview.\n";
+        let off = r#"{"agent":{"reviewer":{"disable":true}}}"#;
+        let own = "---\ndescription: Review\ndisable: true\n---\nReview.\n";
+        for files in [
+            &[(".kilo/agents/reviewer.md", own)][..],
+            &[("kilo.json", off), (".kilo/agents/reviewer.md", file)][..],
+            // `.kilo/` is loaded after the whole of `.kilocode/`.
+            &[
+                (".kilocode/agents/reviewer.md", file),
+                (".kilo/kilo.jsonc", off),
+            ][..],
+        ] {
+            assert!(read_project(files).agents.is_empty(), "{files:?}");
+        }
+        let agents = read_project(&[
+            (
+                "kilo.json",
+                r#"{"agent":{"reviewer":{"description":"R","prompt":"P","disable":true}}}"#,
+            ),
+            (
+                ".kilo/kilo.jsonc",
+                r#"{"agent":{"reviewer":{"disable":false}}}"#,
+            ),
+        ])
+        .agents;
+        assert_eq!(agents.len(), 1);
+        assert_eq!(agents[0].content, "P");
+    }
+
+    /// A later file changes fields of a server, its `enabled` switch included
+    /// (`mergeProject`, `packages/opencode/src/kilocode/config/config.ts`).
+    #[test]
+    fn test_read_merges_mcp_servers_across_config_files() {
+        let servers = read_project(&[
+            (
+                "kilo.json",
+                r#"{"mcp":{
+                    "off": {"type":"local","command":["a"]},
+                    "on": {"type":"local","command":["b"],"enabled":false},
+                    "moved": {"type":"remote","url":"https://a.example/mcp","headers":{"X":"1"}},
+                    "retyped": {"type":"local","command":["c"],"environment":{"K":"v"}}
+                }}"#,
+            ),
+            (
+                ".kilo/kilo.jsonc",
+                r#"{"mcp":{
+                    "off": {"enabled":false},
+                    "on": {"enabled":true},
+                    "moved": {"url":"https://b.example/mcp"},
+                    "retyped": {"type":"remote","url":"https://c.example/mcp"}
+                }}"#,
+            ),
+        ])
+        .mcp_servers;
+        let find = |name: &str| servers.iter().find(|s| s.name == name);
+        assert!(find("off").is_none());
+        assert!(find("on").is_some());
+        // Headers never follow a server to another URL.
+        assert_eq!(
+            find("moved").unwrap().transport,
+            McpTransport::Http {
+                url: "https://b.example/mcp".to_string(),
+                headers: BTreeMap::new()
+            }
+        );
+        let retyped = find("retyped").unwrap();
+        assert!(matches!(retyped.transport, McpTransport::Http { .. }));
+        assert!(retyped.env.is_empty());
     }
 
     #[test]

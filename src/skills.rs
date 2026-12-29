@@ -555,6 +555,110 @@ pub(crate) fn read_agent_files(paths: &[PathBuf]) -> Result<Vec<NormalizedAgent>
     Ok(agents)
 }
 
+/// The agents of a tool that merges them over several layers, config files
+/// and markdown directories (OpenCode, Kilo Code). A later layer changes the
+/// fields it sets and keeps the others, and the last one that sets `disabled`
+/// (`disable` for Kilo) says whether the agent exists.
+#[derive(Default)]
+pub(crate) struct AgentLayers {
+    /// The config files' entries, merged.
+    entries: serde_json::Value,
+    /// Each directory's agents, with the id the tool gives them.
+    dirs: Vec<Vec<(String, NormalizedAgent)>>,
+    /// The ids a layer turned off, or on again.
+    off: BTreeMap<String, bool>,
+}
+
+impl AgentLayers {
+    /// Add the agents object of a config file.
+    pub(crate) fn add_entries(&mut self, agents: &serde_json::Value) {
+        let Some(entries) = agents.as_object() else {
+            return;
+        };
+        for (id, entry) in entries {
+            let switch = entry.get("disabled").or_else(|| entry.get("disable"));
+            if let Some(off) = switch.and_then(serde_json::Value::as_bool) {
+                self.off.insert(id.clone(), off);
+            }
+        }
+        crate::json_settings::merge_deep(&mut self.entries, agents);
+    }
+
+    /// Add the markdown files of a directory, sub-directories included.
+    pub(crate) fn add_dir(&mut self, dir: &Path) -> Result<()> {
+        let mut found = Vec::new();
+        for path in agent_files(dir, true)? {
+            let (fields, _) = frontmatter::read(&path)?;
+            // Without a `name`, `team/reviewer.md` is the agent `team/reviewer`.
+            let id = match fields.get("name").and_then(|v| v.as_str()) {
+                Some(name) => name.to_string(),
+                None => path
+                    .strip_prefix(dir)
+                    .unwrap_or(&path)
+                    .with_extension("")
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            };
+            let switch = fields.get("disabled").or_else(|| fields.get("disable"));
+            if let Some(off) = switch.and_then(|v| v.as_bool()) {
+                self.off.insert(id.clone(), off);
+            }
+            let agents = read_agent_files(std::slice::from_ref(&path))?;
+            found.extend(agents.into_iter().map(|agent| (id.clone(), agent)));
+        }
+        self.dirs.push(found);
+        Ok(())
+    }
+
+    fn is_off(&self, id: &str) -> bool {
+        self.off.get(id) == Some(&true)
+    }
+
+    /// The names of the agents the layers turn off.
+    pub(crate) fn turned_off(&self) -> impl Iterator<Item = &String> {
+        self.off.iter().filter(|(_, off)| **off).map(|(id, _)| id)
+    }
+
+    /// The agents that are on: the files' (the last directory first), then
+    /// the entries', the first of a name winning. Those `is_builtin` accepts
+    /// tune the tool's own agent and are left out.
+    pub(crate) fn finish(self, is_builtin: fn(&str) -> bool) -> Vec<NormalizedAgent> {
+        let mut entries = self.entries.clone();
+        if let Some(entries) = entries.as_object_mut() {
+            entries.retain(|id, _| !self.is_off(id));
+        }
+        let files = self
+            .dirs
+            .iter()
+            .rev()
+            .flatten()
+            .filter(|(id, _)| !self.is_off(id))
+            .map(|(_, agent)| agent.clone());
+        let mut agents: Vec<NormalizedAgent> = Vec::new();
+        for agent in files.chain(crate::mcp::parse_opencode_agent_object(&entries)) {
+            if !is_builtin(&agent.name) && !agents.iter().any(|a| a.name == agent.name) {
+                agents.push(agent);
+            }
+        }
+        agents
+    }
+}
+
+/// The agents of `agents` that the tool's own config turns off, whatever file
+/// a sync writes for them.
+pub(crate) fn turned_off_warnings(
+    layers: &AgentLayers,
+    agents: &[NormalizedAgent],
+    by: &str,
+) -> Vec<String> {
+    agents
+        .iter()
+        .map(|agent| sanitize_name(&agent.name))
+        .filter(|name| layers.turned_off().any(|id| id == name))
+        .map(|name| format!("agent {name} is turned off by {by}: remove that entry to use it"))
+        .collect()
+}
+
 /// The agent name a file stands for when its frontmatter has no `name`:
 /// the file name without `.agent.md` (Copilot) or `.md`.
 fn agent_name_from_path(path: &Path) -> String {

@@ -2940,9 +2940,12 @@ pub fn run_migrate(
     }
     for path in hidden_agent_files(project_root, source_adapter.as_ref(), &config)? {
         eprintln!(
-            "  {} {} is kept: {} has another agent of that name, and only that one is migrated",
+            "  {} {} is kept: {} does not load that agent (it is turned off, or another one has \
+             its name), so it is not migrated; a later sync to {} may delete it, move it \
+             elsewhere to keep it",
             "!".yellow(),
             path.strip_prefix(project_root).unwrap_or(&path).display(),
+            source_adapter.name(),
             source_adapter.name()
         );
         kept_paths.insert(path);
@@ -3907,9 +3910,16 @@ fn hidden_agent_files(
     }
     let mut hidden = Vec::new();
     for (name, files) in by_name {
-        if files
+        // One that was not read at all is one the tool does not load
+        // (`disabled: true`): it stays too.
+        let is_read = config
+            .agents
             .iter()
-            .all(|(_, text)| contents_match(text, &files[0].1))
+            .any(|agent| crate::config::sanitize_name(&agent.name) == name);
+        if is_read
+            && files
+                .iter()
+                .all(|(_, text)| contents_match(text, &files[0].1))
         {
             continue;
         }

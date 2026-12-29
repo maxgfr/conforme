@@ -2,7 +2,7 @@
 
 > GitHub's AI coding assistant. Source: `--from copilot`
 
-**Last verified online:** 2026-12-22, against Copilot CLI 1.0.129 and VS Code 1.151.1 (https://github.com/github/copilot-cli/blob/main/changelog.md, https://code.visualstudio.com/updates)
+**Last verified online:** 2026-12-29, against Copilot CLI 1.0.129 and VS Code 1.151.1 (https://github.com/github/copilot-cli/blob/main/changelog.md, https://code.visualstudio.com/updates)
 
 ## Official docs
 
@@ -121,6 +121,9 @@
 - Copilot also loads `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` (cloud agent and CLI: https://docs.github.com/en/copilot/reference/custom-instructions-support) and `.claude/rules/` (CLI 1.0.89; seen with `copilot instruction list`, Copilot CLI 1.0.105). In VS Code, the default Copilot harness reads "`.github/copilot-instructions.md` or `AGENTS.md`" and "`.github/instructions/**/*.instructions.md` or nested `AGENTS.md` files"; `CLAUDE.md` and `.claude/rules` are read by the Local harness only (https://code.visualstudio.com/docs/agents/reference/custom-instructions-reference). In either case, in a project that keeps those files (or syncs Claude Code / Gemini CLI too) the instructions can reach the model more than once
 
 ## Live check
+
+2026-12-29: Copilot CLI 1.0.129, still the latest (`npx`, temporary `HOME` and `COPILOT_HOME`), root `.mcp.json` removed: `mcp list` showed `local (local)` and `remote (http)` from `.github/mcp.json`; `skill list` the three synced skills; `instruction list` `.github/copilot-instructions.md`, `AGENTS.md`, `GEMINI.md`, `.github/instructions/typescript.instructions.md` and `.claude/rules/typescript.md`.
+
 
 2026-12-22: Copilot CLI 1.0.129 (`npx`, temporary `HOME` and `COPILOT_HOME`), `copilot -p` against a local OpenAI-compatible stand-in (`COPILOT_PROVIDER_BASE_URL`, `COPILOT_OFFLINE=true`), so no GitHub login and no real model. In a trusted folder the skills of `.copilot/skills/` were offered, a nested one included, with precedence `.github` > `.agents` > `.claude` > `.copilot` on a shared name; in an untrusted folder they were not. `.copilot/mcp-config.json` started its server only with `COPILOT_CLI_ENABLED_FEATURE_FLAGS=ON_DEMAND_RESOURCE_DISCOVERY` (offline, no feature flag comes from GitHub), and then below root `.mcp.json` or `.github/mcp.json` on a shared name. `copilot skill list` and `copilot mcp list` name neither. A project's `.copilot/agents/` and `.copilot/copilot-instructions.md` were not loaded. Root `.mcp.json` still hides `.github/mcp.json` completely.
 

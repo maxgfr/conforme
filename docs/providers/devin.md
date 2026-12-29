@@ -2,7 +2,7 @@
 
 > Cognition's AI IDE, formerly Windsurf. Source: `--from devin`
 
-**Last verified online:** 2026-12-13, against Devin Desktop 3.17.16 and Devin CLI 3000.17.16 (https://docs.devin.ai/desktop/changelog, https://docs.devin.ai/cli/changelog/stable, https://static.devin.ai/cli/current/manifest.json)
+**Last verified online:** 2026-12-29, against Devin Desktop 3.18.13 and Devin CLI 3000.18.13 (https://docs.devin.ai/desktop/changelog, https://docs.devin.ai/cli/changelog/stable, https://static.devin.ai/cli/current/manifest.json)
 
 Windsurf was renamed Devin Desktop in v3.0.12 (2026-06-02). Since v3.6.21
 (2026-07-29) new tabs defaulted to the **Devin Local** agent, and v3.9.19
@@ -92,5 +92,7 @@ conforme's tool id was `windsurf` until 4.0.0 and is now `devin`.
 - The docs live at `docs.devin.ai` (the old `docs.windsurf.com/*` URLs redirect there); `cli.devin.ai/docs/*` redirects to `docs.devin.ai/cli/*`
 
 - CLI 3000.16.16 / Desktop 3.16.16 (2026-12-03) improve cloud configuration imports, including importing enabled Grok Build plugins and retaining both MCP servers from different agents with the same server name; no local configuration format change (https://docs.devin.ai/cli/changelog/stable, https://docs.devin.ai/desktop/changelog).
+- CLI 3000.18.2: "A project's `.claude/CLAUDE.md` is now loaded as an always-on rule at session start" (https://docs.devin.ai/cli/changelog/stable), so with Claude Code's nested instruction file kept in the project the instructions reach Devin twice
+- Live CLI check on 2026-12-29 with Devin CLI 3000.18.13 (checksum-verified bundle, temporary home): `rules list`, `skills list`, `skills show manual-check` (Triggers `user`), `mcp list` and `mcp get` showed every generated file, `TOKEN=${env:TOKEN}` as written and the header redacted
 - Live CLI check on 2026-12-13 with Devin CLI 3000.17.16 (`rules list`, `skills list`, `skills show manual-check` → Triggers `user`, `mcp list`, `mcp get` showing `TOKEN=${env:TOKEN}` and the header redacted): every generated file loaded.
 - Live CLI check on 2026-12-07: a checksum-verified Devin 3000.16.16 bundle, using a temporary home and `--process-model in-process`, read the generated general and glob rules (`rules list`, `rules show <name>`), both skills (`skills list`, `skills show <name>`), and two stdio/HTTP MCP servers from the project file (`mcp list`, `mcp get <name>`). The manual skill had only the `user` trigger, and listing displayed the generated variable reference for stdio and redacted the HTTP header; actual expansion is still unconfirmed. No login or model call was needed.

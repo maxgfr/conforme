@@ -1010,8 +1010,15 @@ pub fn read_plugins(
                     .and_then(serde_json::Value::as_bool)
                     == Some(true)
             }
-            // Their switch lives in the tool's config (`enabled`).
-            BundleFormat::Vibe | BundleFormat::Codex => false,
+            // Off until `enabled_plugins` names it.
+            BundleFormat::Vibe => {
+                manifest
+                    .pointer("/extensions/ai.mistral.vibe/defaultEnabled")
+                    .and_then(serde_json::Value::as_bool)
+                    == Some(false)
+            }
+            // Its switch lives in the tool's config (`enabled`).
+            BundleFormat::Codex => false,
         };
         let mut plugin = NormalizedPlugin {
             description: text_field(&manifest, "description").unwrap_or_default(),

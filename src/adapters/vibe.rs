@@ -47,6 +47,20 @@ const BUILTIN_AGENTS: &[&str] = &[
 /// `RESERVED_AGENT_NAME`, matched case-insensitively, since Vibe 3.0.3).
 const RESERVED_AGENT: &str = "main";
 
+/// Tool namespaces no plugin may claim, its name with `_` for each other
+/// character (`_RESERVED_NAMESPACES`, vibe/core/plugins/_native.py).
+const RESERVED_NAMESPACES: &[&str] = &[
+    "agent",
+    "agents",
+    "collaboration",
+    "file_system",
+    "process",
+    "self",
+    "skill",
+    "subagent",
+    "vibe",
+];
+
 /// Whether conforme leaves an agent of that name out of `.vibe/agents/`: a
 /// built-in agent's name or the reserved `main`.
 fn is_builtin_agent(name: &str) -> bool {
@@ -196,6 +210,12 @@ impl AiToolAdapter for VibeAdapter {
             ));
         }
         for plugin in &config.plugins {
+            let name = crate::config::sanitize_name(&plugin.name);
+            if RESERVED_NAMESPACES.contains(&name.replace('-', "_").as_str()) {
+                warnings.push(format!(
+                    "plugin {name}: Vibe reserves that name and does not load the plugin; rename it"
+                ));
+            }
             if plugin.disabled {
                 warnings.push(format!(
                     "plugin {} is switched off by `disabled_plugins` in .vibe/config.toml, which \
@@ -477,6 +497,51 @@ mod tests {
             .generate(Path::new("/tmp/test"), &NormalizedConfig::default())
             .unwrap();
         assert!(files.is_empty());
+    }
+
+    /// `extensions."ai.mistral.vibe".defaultEnabled: false` keeps a plugin
+    /// off until `enabled_plugins` names it (`_enablement.py`).
+    #[test]
+    fn test_read_a_plugin_off_by_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join(".vibe/plugins/kit");
+        std::fs::create_dir_all(&bundle).unwrap();
+        std::fs::write(
+            bundle.join("plugin.json"),
+            r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"kit",
+                "extensions":{"ai.mistral.vibe":{"schemaVersion":1,"defaultEnabled":false}}}"#,
+        )
+        .unwrap();
+        assert!(VibeAdapter.read(dir.path()).unwrap().plugins[0].disabled);
+        std::fs::write(
+            dir.path().join(".vibe/config.toml"),
+            "enabled_plugins = [\"kit\"]\n",
+        )
+        .unwrap();
+        assert!(!VibeAdapter.read(dir.path()).unwrap().plugins[0].disabled);
+    }
+
+    #[test]
+    fn test_warns_about_a_plugin_name_vibe_reserves() {
+        let config = NormalizedConfig {
+            plugins: ["agents", "file-system", "kit"]
+                .map(|name| crate::config::NormalizedPlugin {
+                    name: name.to_string(),
+                    ..Default::default()
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        let warnings = VibeAdapter.warnings(Path::new("/tmp/test"), &config);
+        for name in ["agents", "file-system"] {
+            assert!(
+                warnings
+                    .iter()
+                    .any(|w| w.starts_with(&format!("plugin {name}: Vibe reserves"))),
+                "{warnings:?}"
+            );
+        }
+        assert!(!warnings.iter().any(|w| w.starts_with("plugin kit")));
     }
 
     #[test]

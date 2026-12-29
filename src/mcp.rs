@@ -316,6 +316,38 @@ fn shell_split(text: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
+/// Split a Vibe string `command` as Vibe does (`_split_command`,
+/// vibe/core/config/models.py): like `shlex`, except that an unquoted absolute
+/// path holding spaces is the program when that file exists (Vibe 3.2.4).
+fn vibe_split_command(command: &str) -> Vec<String> {
+    let is_program = |path: &str| {
+        let path = std::path::Path::new(path);
+        path.is_absolute() && path.is_file()
+    };
+    let words = shell_split(command);
+    if let Some(words) = &words {
+        let absolute = |word: &String| std::path::Path::new(word).is_absolute();
+        if !words.first().is_some_and(|w| absolute(w) && !is_program(w)) {
+            return words.clone();
+        }
+    }
+    // The longest text ending at a blank that names a file.
+    let text = command.trim();
+    text.char_indices()
+        .filter(|(_, c)| c.is_whitespace())
+        .map(|(at, _)| at)
+        .chain([text.len()])
+        .rev()
+        .filter(|&end| is_program(&text[..end]))
+        .find_map(|end| {
+            let mut argv = vec![text[..end].to_string()];
+            argv.extend(shell_split(&text[end..])?);
+            Some(argv)
+        })
+        .or(words)
+        .unwrap_or_else(|| vec![command.to_string()])
+}
+
 /// Merge normalized MCP servers into Mistral Vibe's project `.vibe/config.toml`,
 /// an array of `[[mcp_servers]]` tables matched by `name`. Every other setting,
 /// comment and server the source does not define is kept, and so are the
@@ -552,9 +584,7 @@ pub fn parse_vibe_mcp_toml(content: &str) -> Result<Vec<NormalizedMcpServer>> {
             // `command` is a string Vibe shell-splits, or a list holding the
             // arguments too.
             let mut parts: Vec<String> = match entry.get("command") {
-                Some(toml::Value::String(command)) => {
-                    shell_split(command).unwrap_or_else(|| vec![command.clone()])
-                }
+                Some(toml::Value::String(command)) => vibe_split_command(command),
                 Some(toml::Value::Array(items)) => items
                     .iter()
                     .filter_map(|v| v.as_str().map(str::to_string))
@@ -2215,6 +2245,39 @@ args = ["."]
                 command: "npx".to_string(),
                 args: vec!["-y".to_string(), "my server".to_string(), ".".to_string()],
             }
+        );
+    }
+
+    /// `_split_command` (vibe/core/config/models.py, 3.2.4): the longest
+    /// existing file the text starts with is the program.
+    #[test]
+    fn test_vibe_string_command_may_be_an_unquoted_path_with_spaces() {
+        let transport = |command: &str| {
+            let toml = format!("[[mcp_servers]]\nname = \"fs\"\ncommand = '''{command}'''\n");
+            parse_vibe_mcp_toml(&toml).unwrap()[0].transport.clone()
+        };
+        let stdio = |command: &str, args: &[&str]| McpTransport::Stdio {
+            command: command.to_string(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+        };
+        // Unix paths only: `shlex` eats the backslashes of a Windows one.
+        #[cfg(unix)]
+        {
+            let tmp = tempfile::tempdir().unwrap();
+            let program = tmp.path().join("My Tools").join("server");
+            std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+            std::fs::write(&program, "").unwrap();
+            let program = program.to_string_lossy().to_string();
+            assert_eq!(transport(&program), stdio(&program, &[]));
+            assert_eq!(
+                transport(&format!("{program} --root \"a b\"")),
+                stdio(&program, &["--root", "a b"])
+            );
+        }
+        // No such file: split like any other command.
+        assert_eq!(
+            transport("/no/such dir/server"),
+            stdio("/no/such", &["dir/server"])
         );
     }
 

@@ -2,7 +2,7 @@
 
 > Open-source coding agent, a fork of OpenCode: the `kilo` CLI and the VS Code extension built on it read the same project files. Source: `--from kilo`
 
-**Last verified online:** 2026-12-13, against Kilo Code 7.8.40 (https://github.com/Kilo-Org/kilocode/releases)
+**Last verified online:** 2026-12-29, against Kilo Code 7.11.3 (https://github.com/Kilo-Org/kilocode/releases)
 
 ## Official docs
 
@@ -50,12 +50,14 @@ None: every rule file and the instruction file are always loaded.
 - Writes skills to `.kilo/skills/<name>/SKILL.md` (with bundled files and the `.conforme` marker) and subagents to `.kilo/agents/<name>.md` (`mode: subagent`, `model` only as `provider/model`)
 - An agent named like a Kilo built-in (`code`, `build`, which Kilo maps to Code, `plan`, `ask`, `debug`, `orchestrator`, `general`, `explore`, `compaction`, `title`, `summary`, and `scout` behind Kilo's `experimentalScout` flag) is neither written nor read: `.kilo/agents/code.md` tunes Kilo's own Code agent and is the user's (kept by orphan cleanup)
 - MCP is merged into the first existing file of `.kilo/kilo.jsonc`, `.kilo/kilo.json`, `.kilocode/kilo.jsonc`, `.kilocode/kilo.json`, `kilo.jsonc`, `kilo.json`, else a new `.kilo/kilo.jsonc`, through `json_settings` (JSONC comments and the user's settings kept). That is the pick of Kilo's own config update (`existsSync` on the first candidate, else `.kilo/kilo.jsonc`, `packages/opencode/src/kilocode/config/config.ts:76` at v7.8.27), not the file that wins: within a directory Kilo loads `kilo.jsonc`, `kilo.json`, `opencode.jsonc`, `opencode.json` in that order, later files overriding (`ALL_CONFIG_FILES`, `config.ts:41`), so a server of the same name in `.kilo/kilo.json` or `.kilo/opencode.json(c)` overrides what conforme wrote (known gap); `read()` merges the servers of every file Kilo loads, `opencode.json(c)` at the root and in `.kilo/`/`.kilocode/` included, later ones winning
-- `read()` round-trips skills, agents (markdown and `agent` key), MCP, the instruction file and the rule files (as always-on rules named after the file)
+- `read()` round-trips skills, agents (markdown and `agent` key), MCP, the instruction file and the rule files (as always-on rules named after the file). Agents and servers are merged in Kilo's order, field by field: the root files, `.kilocode/` and its agents, then `.kilo/` and its agents (`mergeProject` and `mergeAgentMarkdown`, `packages/opencode/src/kilocode/config/config.ts` at v7.11.3). As in Kilo, a server given another `type` keeps only its `enabled` and `timeout`, one given another `url` loses its `headers` and `oauth`, and `null` removes it
 
 ## Notes
 
 - **No variable reference in a project config.** Kilo refuses a project config holding `{env:VAR}` (`kilo config check`: "environment references are not allowed in project config"), and drops a server with one in its headers. conforme therefore writes no reference: an `env` entry that only passes a variable through (`TOKEN=${TOKEN}`) is left out, since a local server inherits Kilo's environment, and any other `${VAR}` (a bearer header, for example) is written as is, which Kilo sends literally. `sync` and `migrate` warn for each such server. Kilo deep-merges the project config over the global one, so a server of the same name in `~/.config/kilo/kilo.jsonc` gets the project's literal header; declare it there under another name, where `{env:VAR}` is allowed
 - **Root `opencode.json`.** Kilo also loads the root `opencode.json(c)`, so an OpenCode config there that holds `{env:VAR}` makes Kilo refuse the whole project config. conforme's OpenCode target always writes `.opencode/opencode.json(c)`, which Kilo never reads, and never touches the root file, so both tools work side by side; for a root `opencode.json` that holds references (hand-written, or left by a conforme version that wrote there), `sync` and `migrate` warn. Kilo 7.8.15 normalizes OpenCode 2's `mcp.servers` (`disabled`) and `agents` (`system`) in that file (`kilo debug config`); conforme's Kilo reader reads only the OpenCode 1 `mcp` and `agent` keys there (known gap)
+- An agent whose merged entry says `disable: true` does not exist for Kilo (`if (value.disable) { delete agents[key]`, `packages/opencode/src/agent/agent.ts:333` at v7.11.3), be it set in a config file or in the agent's own frontmatter. With Kilo as the source conforme leaves it out and `migrate` keeps its file; as a target, `sync` warns when the config turns off an agent it writes
+- Kilo v2 is in preview (npm `kilo-v2`; `latest` is still 7.11.3): its draft page says it keeps loading the v1 keys, `.kilo/skills`, `.kilo/agents` and `.kilo/rules/*.md`, reads `mcp.servers` and `agents` too, and still refuses `{env:NAME}` in a project config (`packages/kilo-docs/pages/v2/config.md`, https://github.com/Kilo-Org/kilocode). It lists no `.kilocode/`. conforme targets v1
 - Skill frontmatter has no manual-invocation key in Kilo; `disable-model-invocation` is written for the other readers and is harmless
 - Kilo also discovers skills in `.claude/skills/` and `.agents/skills/`: when Claude Code or Codex is synced too, the same skill exists in several roots, and Kilo keeps one copy per name (`kilo debug skill` lists each once, checked with 7.8.8). Kilo ships a built-in `kilo-config` skill that a synced skill of that name would override
 - The skills page says `.claude/skills/` is "loaded when Claude Code Compatibility is enabled" (https://kilo.ai/docs/customize/skills), while the source scans it unless `disableClaudeCodeSkills` is set (`packages/opencode/src/skill/index.ts`: `disableClaudeCodeSkills ? [AGENTS_EXTERNAL_DIR] : [CLAUDE_EXTERNAL_DIR, AGENTS_EXTERNAL_DIR]`) (docs versus source)
@@ -66,6 +68,9 @@ None: every rule file and the instruction file are always loaded.
 - https://kilo.ai/docs/customize/agents-md names an `AGENT.md` fallback that Kilo's source does not read (its fallbacks are `CLAUDE.md` and `CONTEXT.md`, `session/instruction.ts`); conforme follows the source
 
 ## Live check
+
+2026-12-29: Kilo 7.11.3: `config check` clean on the synced fixture and exit 1 on a `{env:API_TOKEN}` header witness; `debug config`, `debug skill` and `agent list` showed the servers, skills and subagents. Of three agents, one turned off in `kilo.json` and one in its own frontmatter, only the third was listed, and a server a later file sets to `enabled: false` resolved as disabled.
+
 
 2026-12-13: Kilo 7.8.40 `config check` exited 1 on a `{env:API_TOKEN}` header witness; `debug config`, `debug skill` and `agent list` were run on the synced fixture.
 

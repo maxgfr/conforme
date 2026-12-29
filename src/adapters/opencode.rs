@@ -47,6 +47,19 @@ fn config_path(project_root: &Path) -> PathBuf {
     }
 }
 
+/// The `agents` entries of the project config files.
+fn config_agents(project_root: &Path) -> Result<crate::skills::AgentLayers> {
+    let mut layers = crate::skills::AgentLayers::default();
+    for name in CONFIG_FILES {
+        if let Some(root) = crate::json_settings::load(&project_root.join(name))? {
+            if let Some(agents) = root.get("agents") {
+                layers.add_entries(agents);
+            }
+        }
+    }
+    Ok(layers)
+}
+
 /// A notice naming the project config files that hold OpenCode 1 entries
 /// (`mcp.<name>` servers, an `agent` key), which conforme neither reads nor
 /// writes: OpenCode 2 still loads them, so they act without being synced.
@@ -102,6 +115,13 @@ impl AiToolAdapter for OpenCodeAdapter {
                     server.name
                 ));
             }
+        }
+        if let Ok(layers) = config_agents(project_root) {
+            warnings.extend(crate::skills::turned_off_warnings(
+                &layers,
+                &config.agents,
+                "OpenCode's config (`disabled`)",
+            ));
         }
         warnings.extend(opencode_1_notice(project_root));
         warnings
@@ -190,27 +210,6 @@ impl AiToolAdapter for OpenCodeAdapter {
             }
         }
 
-        // Read agents back from `.opencode/agents/` and the singular
-        // `.opencode/agent/`, then the `agents` key in `opencode.json`: the
-        // markdown files win on a clash.
-        let mut agents = Vec::new();
-        for dir in ["agents", "agent"] {
-            for agent in crate::skills::read_agents_from_dir(
-                &project_root.join(".opencode").join(dir),
-                true,
-            )? {
-                // `.opencode/agents/build.md` overrides OpenCode's Build agent:
-                // not an agent another tool could load.
-                if !crate::mcp::is_opencode_builtin_agent(&agent.name)
-                    && !agents
-                        .iter()
-                        .any(|a: &crate::config::NormalizedAgent| a.name == agent.name)
-                {
-                    agents.push(agent);
-                }
-            }
-        }
-
         // MCP servers live inside `opencode.json` under `mcp.servers`, in
         // OpenCode's own shape (`type: local/remote`, `command` array,
         // `environment`) — not the standard `mcpServers` layout. OpenCode
@@ -232,14 +231,14 @@ impl AiToolAdapter for OpenCodeAdapter {
                 }
                 mcp_servers.extend(crate::mcp::OPENCODE_SHAPE.read(servers));
             }
-            if let Some(entries) = root.get("agents") {
-                for agent in crate::mcp::parse_opencode_agent_object(entries) {
-                    if !agents.iter().any(|a| a.name == agent.name) {
-                        agents.push(agent);
-                    }
-                }
-            }
         }
+        // The config files, then the markdown ones: an agent the last layer
+        // turns off (`disabled: true`) is not one another tool should get.
+        let mut layers = config_agents(project_root)?;
+        for dir in ["agent", "agents"] {
+            layers.add_dir(&project_root.join(".opencode").join(dir))?;
+        }
+        let agents = layers.finish(crate::mcp::is_opencode_builtin_agent);
 
         crate::markdown::read_native_agents_md(
             project_root,
@@ -373,6 +372,66 @@ mod tests {
         assert!(config.mcp_servers.iter().any(|s| s.name == "changed"
             && matches!(s.transport, crate::config::McpTransport::Http { .. })));
         assert!(!config.mcp_servers.iter().any(|s| s.name == "hidden"));
+    }
+
+    /// The agents of a project holding these files, by name.
+    fn agents_of(files: &[(&str, &str)]) -> Vec<(String, String)> {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, text) in files {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let config = OpenCodeAdapter.read(dir.path()).unwrap();
+        config
+            .agents
+            .into_iter()
+            .map(|a| (a.name, a.content))
+            .collect()
+    }
+
+    /// The last layer that sets `disabled` decides, and the others still
+    /// define the agent (`packages/core/src/config/plugin/agent.ts`, v2.7.0).
+    #[test]
+    fn test_read_leaves_out_the_agents_opencode_turns_off() {
+        let file = "---\ndescription: Review\n---\nReview.\n";
+        let off = r#"{"agents":{"reviewer":{"disabled":true}}}"#;
+        let defined = r#"{"agents":{"reviewer":{"description":"R","system":"S","disabled":true}}}"#;
+        let on = r#"{"agents":{"reviewer":{"disabled":false}}}"#;
+
+        assert!(agents_of(&[
+            ("opencode.json", off),
+            (".opencode/agents/reviewer.md", file),
+        ])
+        .is_empty());
+        for key in ["disabled", "disable"] {
+            let text = format!("---\ndescription: Review\n{key}: true\n---\nReview.\n");
+            assert!(agents_of(&[(".opencode/agents/reviewer.md", &text)]).is_empty());
+        }
+        // Turned on again by a later layer.
+        let reviewer = |content: &str| vec![("reviewer".to_string(), content.to_string())];
+        assert_eq!(
+            agents_of(&[("opencode.json", defined), (".opencode/opencode.json", on)]),
+            reviewer("S")
+        );
+        assert_eq!(
+            agents_of(&[
+                ("opencode.json", off),
+                (
+                    ".opencode/agents/reviewer.md",
+                    "---\ndescription: Review\ndisabled: false\n---\nReview.\n"
+                ),
+            ]),
+            reviewer("Review.")
+        );
+        // OpenCode names this one `team/reviewer`: the entry is not about it.
+        assert_eq!(
+            agents_of(&[
+                ("opencode.json", off),
+                (".opencode/agents/team/reviewer.md", file),
+            ]),
+            reviewer("Review.")
+        );
     }
 
     #[test]

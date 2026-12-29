@@ -2,7 +2,7 @@
 
 > Google's AI CLI tool. Source: `--from gemini`
 
-**Last verified online:** 2026-12-22, against Gemini CLI v0.74.1 (https://github.com/google-gemini/gemini-cli/releases)
+**Last verified online:** 2026-12-29, against Gemini CLI v0.74.1 (https://github.com/google-gemini/gemini-cli/releases)
 
 Since 2026-06-18 Gemini CLI serves Gemini Code Assist Standard or Enterprise licences "plus legacy paid API / Vertex keys" (https://github.com/google-gemini/gemini-cli/blob/main/README.md); Google AI Pro, Ultra and free users moved to **Antigravity CLI** (https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli). Antigravity reads the same `GEMINI.md` and `AGENTS.md`, but its project skills live in `.agents/skills/` and its MCP servers in `.agents/mcp_config.json` (remote key `serverUrl`, not `url`/`httpUrl`) (https://antigravity.google/docs/cli/gcli-migration). conforme has an Antigravity target, see [antigravity.md](antigravity.md): it writes `.agents/rules/`, `.agents/skills/`, `.agents/agents/` and `.agents/mcp_config.json`
 
@@ -93,6 +93,9 @@ No activation modes. Single GEMINI.md file, all content always-on.
 - Verified 2026-11-04 with Gemini CLI 0.66.0 (`gemini mcp list`, `gemini skills list`, trusted folder): both servers with their transport, every skill (the "Skill conflict detected" lines for the `.agents/skills` copies, as noted above), and a witness agent with an unknown tool rejected
 
 ## Live check
+
+2026-12-29: Gemini CLI 0.74.1, still the latest stable (`npx`, temporary `GEMINI_CLI_HOME` trusting the fixture): `mcp list` showed both generated servers with their transport, `skills list` the three skills (the `.agents/skills/` copies winning), and a witness agent with an unknown tool was refused ("Invalid tool name").
+
 
 2026-12-22: Gemini CLI 0.74.1 `mcp list` found the four generated servers with their transport and `skills list` both skills, the manual one `[Enabled]`; the witness agent with an unknown tool was reported as "Agent loading error". With `-p` against a loopback stub instead of the API, the request held `GEMINI.md` for every `context.fileName` tried (unset, `"AGENTS.md"`, `["CONTEXT.md"]`) beside the named file, and an acknowledged project agent `generalist` gave "Duplicate agent name 'generalist' detected. The later definition will be ignored".
 

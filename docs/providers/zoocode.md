@@ -2,7 +2,7 @@
 
 > VS Code AI extension, the community fork of Roo Code. Source: `--from zoocode`
 
-**Last verified online:** 2026-12-22, against Zoo Code 3.104.1 (https://github.com/Zoo-Code-Org/Zoo-Code/releases)
+**Last verified online:** 2026-12-29, against Zoo Code 3.104.1 (https://github.com/Zoo-Code-Org/Zoo-Code/releases)
 
 Roo Code was shut down on 2026-05-15 (its repository, `RooCodeInc/Roo-Code`, is
 archived; the docs homepage points users to Zoo Code). Zoo Code continues the
@@ -80,6 +80,9 @@ Mode-specific rules go in `.roo/rules-{modeSlug}/` directories (e.g., `.roo/rule
 - 3.104.0 removes the Zoo Code command-line interface and the `.roo/tools` custom tools experiment (release notes); conforme used neither
 
 ## Live check
+
+2026-12-29: v3.104.1, still the latest; the cited source strings were read again at the tag, no IDE runtime witness.
+
 
 2026-12-22: v3.104.1 source checked, no IDE runtime witness. The MCP schema of `McpHub.ts`, run with its zod 4.6.7 on a synced `.roo/mcp.json`, refused the whole file for `https://${env:API_HOST}/mcp` and for `oauth` on a stdio server.
 

@@ -641,6 +641,32 @@ fn test_migrate_keeps_an_agent_hidden_by_another_of_the_same_name() {
 }
 
 #[test]
+fn test_migrate_keeps_an_agent_its_tool_turns_off() {
+    // It is not carried over, being off: deleting it would lose it.
+    let agent =
+        |name: &str, more: &str| format!("---\ndescription: {name}\n{more}---\nText of {name}.\n");
+    for (tool, dir, key) in [
+        ("opencode", ".opencode", "disabled"),
+        ("kilo", ".kilo", "disable"),
+    ] {
+        let off = format!("{dir}/agents/off.md");
+        let on = format!("{dir}/agents/on.md");
+        let dir = project(&[
+            (&on, &agent("on", "")),
+            (&off, &agent("off", &format!("{key}: true\n"))),
+        ]);
+        let root = dir.path();
+        run(root, &["migrate", "--source", tool, "--output", "claude"])
+            .success()
+            .stderr(names(&off).and(names("may delete it")));
+        assert!(root.join(".claude/agents/on.md").exists(), "{tool}");
+        assert!(!root.join(".claude/agents/off.md").exists(), "{tool}");
+        assert!(!root.join(&on).exists(), "{tool}");
+        assert!(read(root, &off).contains("Text of off."), "{tool}");
+    }
+}
+
+#[test]
 fn test_migrate_keeps_notes_named_like_an_agent_found_elsewhere() {
     // The notes are no agent, but they sit where conforme would write one.
     let dir = project(&[

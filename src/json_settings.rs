@@ -324,6 +324,18 @@ fn to_cst(value: &Value) -> CstInputValue {
     }
 }
 
+/// Merge `later` into `base`: objects key by key, anything else replaced.
+pub fn merge_deep(base: &mut Value, later: &Value) {
+    match (base, later) {
+        (Value::Object(base), Value::Object(later)) => {
+            for (key, value) in later {
+                merge_deep(base.entry(key.clone()).or_insert(Value::Null), value);
+            }
+        }
+        (base, later) => *base = later.clone(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

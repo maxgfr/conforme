@@ -2,7 +2,7 @@
 
 > High-performance editor with AI agent. Source: `--from zed`
 
-**Last verified online:** 2026-12-13, against Zed 1.32.0 (https://zed.dev/releases/stable)
+**Last verified online:** 2026-12-29, against Zed 1.33.0 (https://zed.dev/releases/stable)
 
 ## Official docs
 
@@ -73,6 +73,9 @@ Fallback chain: `.rules` -> `.cursorrules` -> `.windsurfrules` -> `.clinerules` 
 - New page https://zed.dev/docs/ai/agents compares the Zed Agent, external agents and terminal threads; it holds no config
 
 ## Live check
+
+2026-12-29: Zed 1.33.0 not installed; source only: `crates/prompt_store/src/prompts.rs` (`RULES_FILE_NAMES`) is unchanged since 1.32.0 (https://github.com/zed-industries/zed/blob/v1.33.0/crates/prompt_store/src/prompts.rs).
+
 
 2026-12-13: Zed 1.32.0 not installed; source only: `crates/prompt_store/src/prompts.rs` (`RULES_FILE_NAMES`) is byte-identical to 1.31.0 (https://github.com/zed-industries/zed/blob/v1.32.0/crates/prompt_store/src/prompts.rs).
 

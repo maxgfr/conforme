@@ -158,7 +158,7 @@ src/
                          read or written for OpenCode
                        - Kilo: KILO_SHAPE (OpenCode 1's shape: `mcp.<name>`, `enabled`; no variable reference)
                        - Vibe: merge_vibe_mcp_toml / parse_vibe_mcp_toml; a string `command` is shell-split
-                         as Vibe does, one that would not survive it is written as a list; vibe_api_key maps
+                         as Vibe does (vibe_split_command: an existing unquoted path with spaces stays whole), one that would not survive it is written as a list; vibe_api_key maps
                          `Bearer ${VAR}`, else a header holding one `${VAR}`, to `api_key_env` + `api_key_format`; an inline
                          `mcp_servers = []` is accepted; a server that left the source is dropped
                        - parse_mcp_json reads back mcpServers / servers / context_servers
@@ -178,7 +178,8 @@ src/
                        (claude_model drops dotted ids such as Kiro's `claude-sonnet-4.5`;
                        gemini_model also keeps `gemma-*`); kiro_model/copilot_model/cursor_model drop
                        another host's alias (sonnet, opus, haiku, fable, pro, flash, flash-lite, flash_lite) and any
-                       provider/model id, Kiro and Copilot also `inherit`
+                       provider/model id, Kiro and Copilot also `inherit`;
+                       AgentLayers merges the layers OpenCode and Kilo read an agent from, and tells which are turned off
   adapters/
     mod.rs          — AiToolAdapter trait + registry + shared write_files (atomic for is_shared_file paths),
                        write_if_changed, contents_match (line ends aside), is_real_dir (walks never follow a
@@ -221,7 +222,7 @@ src/
     opencode.rs     — OpenCode 2 only: reads AGENTS.md natively (else CLAUDE.md; no CONTEXT.md fallback); agents
                        written to .opencode/agents/<name>.md only, read from .opencode/agents/, .opencode/agent/
                        and the opencode.json `agents` key together (markdown wins; built-in
-                       overrides skipped); an agent named like a built-in one (build, plan, …) is never written;
+                       overrides skipped, and agents a config file or their own frontmatter turns off); an agent named like a built-in one (build, plan, …) is never written;
                        MCP merged into `mcp.servers` of .opencode/opencode.jsonc if it exists, else
                        .opencode/opencode.json — never the root one (Kilo, which refuses `{env:VAR}`, loads it
                        and never reads .opencode/); OpenCode 1 entries (`mcp.<name>`, `agent`) are neither read
@@ -244,11 +245,11 @@ src/
                        (other agent files are the user's modes; built-in agent names never written), MCP merged
                        into .vibe/config.toml; warns about built-in and reserved (`main`) agent names, `${VAR}` Vibe does not expand,
                        and agents asking for search or subagents (Vibe 3.2.3 has no `grep` nor `task` tool, so
-                       neither is written; a hook matcher on Grep/Glob/Task is left out)
+                       neither is written; a hook matcher on Grep/Glob/Task is left out), and plugin names Vibe reserves
     kilo.rs         — Kilo Code (OpenCode fork): reads AGENTS.md (else CLAUDE.md, CONTEXT.md) and .kilo/rules/*.md
                        natively; .kilo/skills/, .kilo/agents/*.md (built-in names skipped), MCP merged into
                        .kilo/kilo.jsonc or the existing kilo.json(c) (read: every kilo/opencode.json(c) Kilo
-                       loads); legacy .kilocode/ read; warns about a root
+                       loads, merged in its order; agents it turns off are left out); legacy .kilocode/ read; warns about a root
                        opencode.json holding `{env:VAR}`
     antigravity.rs  — Antigravity CLI: reads AGENTS.md (else GEMINI.md); rules in .agents/rules/*.md (top level,
                        Devin's trigger vocabulary); skills in the shared .agents/skills/; subagents in

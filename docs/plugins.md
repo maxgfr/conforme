@@ -24,7 +24,7 @@ reads theirs and writes one per plugin in each (`plugins::PluginShape`,
 | Agents | `agents/<name>.md` | `ai.mistral.vibe/agents/<name>.toml` (`schema_version = 1`; the manifest gets the `ai.mistral.vibe` block) | `agents/<name>.md` |
 | Rules and instructions | none: they become the tool's own rules | none: they become the tool's own rules | `rules/<name>.md`, instructions in `rules/AGENTS.md` |
 | MCP servers | `.mcp.json` | `mcp.json` (`$schema`, `stdio` / `streamable-http`; SSE written as streamable HTTP, warned) | `mcp_config.json` |
-| Off switch | manifest `defaultEnabled: false`; the project's `enabledPlugins["<plugin>@skills-dir"]` read over it | `disabled_plugins` in `.vibe/config.toml` (Vibe 3.1.2 and later; an older one loads it, warned), `enabled_plugins` read | manifest `disabled: true` |
+| Off switch | manifest `defaultEnabled: false`; the project's `enabledPlugins["<plugin>@skills-dir"]` read over it | `disabled_plugins` in `.vibe/config.toml` (Vibe 3.1.2 and later; an older one loads it, warned); `enabled_plugins`, and `defaultEnabled: false` in the manifest's `ai.mistral.vibe` extension, read | manifest `disabled: true` |
 | Sources | [loading](https://code.claude.com/docs/en/plugins/loading.md), [reference](https://code.claude.com/docs/en/plugins-reference) | [plugins](https://docs.mistral.ai/vibe/code/cli/plugins), [`_enablement.py`](https://github.com/mistralai/mistral-vibe/blob/main/vibe/core/plugins/_enablement.py) | [build plugins](https://antigravity.google/docs/build-plugins/), [schema](https://antigravity.google/schemas/v1/plugin.json) |
 
 The bundle's other text files (scripts, a README) are carried as they are;
@@ -60,7 +60,7 @@ plugin's hooks since 0.175.0 ("Agent Plugins can now declare hooks in
 `plugin.json` using the existing hook approval flow"), only those a root
 `plugin.json` declares in its own `com.openai` extension ("A root manifest
 must opt in to hooks through its own OpenAI extension",
-`codex-rs/core-plugins/src/agent_plugin_manifest.rs`, rust-v0.177.4); a
+`codex-rs/plugin-materialization/src/agent_plugin_manifest.rs`, rust-v0.180.0); a
 declared path, list of paths or inline object is read back, and a legacy
 `.codex-plugin/plugin.json` bundle's `hooks/hooks.json`. No tool without
 bundles holds them: `sync` names the hooks they do not get. The translated hooks pass `agy plugin validate --strict` and load
