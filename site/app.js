@@ -38,7 +38,7 @@ function route(changed) {
 }
 for (const select of [from, to]) select.addEventListener('change', () => route(select));
 
-// --- The programme ---------------------------------------------------------
+// --- The map ---------------------------------------------------------------
 
 const KINDS = {
   instructions: {
@@ -51,12 +51,16 @@ const KINDS = {
   mcp: { name: 'MCP server', own: /mcp[^/]*\.json$|\/(settings|opencode)\.json$|kilo\.jsonc$|\/config\.toml$/ },
 };
 
-const programme = $('.programme');
+const map = $('.map');
+const lines = $('.lines');
+const origin = $('.origin');
+const stations = $('.stations');
 const status = $('#status');
 const state = { source: 'claude', open: null, kind: 'rule' };
 let demo;
 
 const nameOf = (id) => demo.tools.find(([tool]) => tool === id)[1];
+const stationOf = (id) => $(`[data-tool="${id}"]`, stations);
 
 /** The files of one kind: a tool's own ones, else the single file it reads. */
 function select(files) {
@@ -74,49 +78,55 @@ function render() {
   for (const button of $$('.kinds button')) {
     button.setAttribute('aria-pressed', String(button.dataset.kind === state.kind));
   }
-  for (const tool of $$('.tool', programme)) {
-    const id = tool.dataset.tool;
-    const isSource = id === state.source;
-    const isOpen = id === state.open;
-    tool.classList.toggle('source', isSource);
-    tool.classList.toggle('open', isOpen);
+  $('h2', origin).textContent = nameOf(state.source);
+  $('.files', origin).replaceWith(fileList(state.source, true));
+  $('.sign')?.remove();
+  for (const station of $$('li', stations)) {
+    const id = station.dataset.tool;
     const files = filesOf(id);
-    $('.spine code', tool).textContent = files[0]?.[0] ?? '';
-    $('.sheet', tool)?.remove();
-    if (isSource || isOpen) tool.append(sheet(id, files, isSource));
+    station.hidden = id === state.source;
+    station.classList.toggle('open', id === state.open);
+    station.classList.toggle('closed', !files.length);
+    $('button', station).setAttribute('aria-pressed', String(id === state.open));
+    $('code', station).textContent = files[0]?.[0] ?? `no ${KINDS[state.kind].name}`;
   }
+  if (state.open) stationOf(state.open).append(sign(state.open));
+  draw();
 }
 
-function sheet(id, files, isSource) {
-  const root = element('div', null, 'sheet');
+/** The board at the end of the open line. */
+function sign(id) {
+  const root = element('section', null, 'sign');
+  root.setAttribute('aria-label', nameOf(id));
   const header = element('header');
-  header.append(element('h2', nameOf(id)));
-  if (isSource) {
-    header.append(element('span', 'You write here', 'role'));
-  } else {
-    const button = element('button', 'Write here instead');
-    button.type = 'button';
-    button.addEventListener('click', () => {
-      state.open = state.source;
-      state.source = id;
-      render();
-      status.textContent = `${nameOf(id)} is now the source.`;
-      $('.source .files').focus();
-    });
-    header.append(button);
-  }
+  const button = element('button', 'Write here instead');
+  button.type = 'button';
+  button.addEventListener('click', () => {
+    state.open = state.source;
+    state.source = id;
+    render();
+    depart();
+    status.textContent = `${nameOf(id)} is now the source.`;
+    $('.files', origin).focus({ preventScroll: true });
+  });
+  header.append(element('h2', nameOf(id)), button);
+  root.append(header, fileList(id, false));
+  return root;
+}
+
+function fileList(id, isSource) {
   const list = element('div', null, 'files');
   list.tabIndex = 0;
   list.setAttribute('role', 'region');
   list.setAttribute('aria-label', `${nameOf(id)} files`);
+  const files = filesOf(id);
   for (const [path, text] of files) {
     const file = element('section');
     file.append(element('h3', path), element('pre', demo.texts[text].trimEnd()));
     list.append(file);
   }
   if (!files.length) list.append(element('p', missing(id, isSource)));
-  root.append(header, list);
-  return root;
+  return list;
 }
 
 function missing(id, isSource) {
@@ -126,35 +136,106 @@ function missing(id, isSource) {
   return `conforme writes no ${name} here: ${nameOf(id)} has no project file for it.`;
 }
 
+// --- Its lines -------------------------------------------------------------
+
+const wide = matchMedia('(min-width: 1180px)');
+const narrow = matchMedia('(max-width: 759px)');
+
+/** A line that turns twice, each corner cut at 45 degrees. */
+function track([x, y], turn, [endX, endY], vertical) {
+  if (vertical) {
+    const cut = Math.min(12, endX - x);
+    return `M${x} ${y}V${endY - cut}L${x + cut} ${endY}H${endX}`;
+  }
+  const drop = endY - y;
+  const cut = Math.min(12, Math.abs(drop) / 2);
+  const step = Math.sign(drop) * cut;
+  return `M${x} ${y}H${turn - cut}L${turn} ${y + step}V${endY - step}L${turn + cut} ${endY}H${endX}`;
+}
+
+/**
+ * One line per tool, from the board to its station. They keep the order of the
+ * stations, and the outer lines turn first, so no two ever cross.
+ */
+function draw() {
+  const frame = map.getBoundingClientRect();
+  const board = origin.getBoundingClientRect();
+  const shown = $$('li:not([hidden])', stations);
+  const pitch = narrow.matches ? 5.5 : 10;
+  const middle = (shown.length - 1) / 2;
+  lines.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
+  const paths = shown.map((station, i) => {
+    const id = station.dataset.tool;
+    const stop = $('button', station).getBoundingClientRect();
+    const end = [stop.left - frame.left, stop.top - frame.top + stop.height / 2];
+    let d;
+    if (wide.matches) {
+      const start = [board.right - frame.left - 4, board.top - frame.top + board.height / 2 + (i - middle) * pitch];
+      const rank = end[1] < start[1] ? i : shown.length - 1 - i;
+      d = track(start, start[0] + 40 + rank * pitch, end, false);
+    } else {
+      const start = [board.left - frame.left + pitch + (shown.length - 1 - i) * pitch, board.bottom - frame.top - 4];
+      d = track(start, null, end, true);
+    }
+    const line = $(`path[data-tool="${id}"]`, lines) ?? document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    line.dataset.tool = id;
+    line.setAttribute('pathLength', '1');
+    line.classList.toggle('closed', station.classList.contains('closed'));
+    const hung = $('.sign', station);
+    if (hung) {
+      if (narrow.matches) hung.style.top = '';
+      else {
+        // The board hangs level with its station, inside the map.
+        const room = stations.offsetHeight - hung.offsetHeight;
+        hung.style.top = `${Math.max(0, Math.min(station.offsetTop + station.offsetHeight / 2 - 32, room))}px`;
+        d += `H${hung.getBoundingClientRect().left - frame.left + 4}`;
+      }
+    }
+    line.setAttribute('d', d);
+    return line;
+  });
+  lines.replaceChildren(...paths);
+}
+
+/** Draw every line again from the source. */
+function depart() {
+  $$('path', lines).forEach((line, i) => {
+    line.style.animationDelay = `${i * 30}ms`;
+    line.classList.remove('departing');
+    line.getBoundingClientRect();
+    line.classList.add('departing');
+  });
+}
+
 async function start() {
+  draw();
+  depart();
+  new ResizeObserver(draw).observe(map);
+  document.fonts.ready.then(draw);
   const response = await fetch('demo.json');
   if (!response.ok) throw new Error(`demo.json: ${response.status}`);
   demo = await response.json();
   $('#version').textContent = `Real output of conforme ${demo.version} on a five-file sample project.`;
+  state.open = 'codex';
   render();
-  programme.addEventListener('click', (event) => {
-    const spine = event.target.closest('.spine');
-    if (!spine) return;
-    state.open = spine.parentElement.dataset.tool;
+  stations.addEventListener('click', (event) => {
+    const station = event.target.closest('li > button')?.parentElement;
+    if (!station) return;
+    const id = station.dataset.tool;
+    // On a phone the board opens under its station, and closes again.
+    state.open = narrow.matches && state.open === id ? null : id;
     render();
-    status.textContent = `${nameOf(state.open)} open.`;
-    $('.open .files').focus({ preventScroll: true });
+    status.textContent = state.open ? `${nameOf(id)}: ${$('code', station).textContent}` : '';
   });
   $('.kinds').addEventListener('click', (event) => {
     if (!event.target.dataset.kind) return;
     state.kind = event.target.dataset.kind;
     render();
   });
-  // The opening move: one column unfolds, which shows that the others can.
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  setTimeout(() => {
-    if (state.open) return;
-    state.open = 'grok';
-    render();
-  }, still ? 0 : 900);
 }
 
 start().catch(() => {
   $('.kinds').hidden = true;
+  for (const button of $$('button', stations)) button.disabled = true;
   $('#version').textContent = 'The interactive files did not load. Reload the page to try again.';
 });

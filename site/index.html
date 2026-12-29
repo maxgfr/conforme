@@ -7,7 +7,7 @@
   <title>conforme: one AI coding config for 14 tools</title>
   <meta name="description" content="Write your AI coding config once, in the tool you use. conforme syncs rules, skills, agents and MCP servers to 13 other tools, each in its own format.">
   <link rel="canonical" href="https://conforme.maxgfr.fr/">
-  <meta name="theme-color" content="#edf1f2">
+  <meta name="theme-color" content="#ffffff">
   <meta property="og:type" content="website">
   <meta property="og:title" content="conforme: one AI coding config for 14 tools">
   <meta property="og:description" content="Write your AI coding config once, in the tool you use. conforme syncs rules, skills, agents and MCP servers to 13 other tools, each in its own format.">
@@ -17,8 +17,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="base.css">
+  <link rel="preload" href="fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" type="module"></script>
 </head>
@@ -36,85 +35,56 @@
 </header>
 
 <main id="main">
-  <div class="opening">
-    <h1>Write it once.<br>Sync 14 tools.</h1>
-    <div>
+  <div class="map">
+    <svg class="lines" aria-hidden="true"></svg>
+    <div class="intro">
+      <h1>Write it once.<br>Sync 14 tools.</h1>
       <p>conforme takes the AI coding config of the tool you use and writes it for the 13 others, each in its own format: rules, skills, agents and MCP servers.</p>
       <div class="command"><code>brew install maxgfr/tap/conforme</code><button type="button">Copy</button></div>
     </div>
-  </div>
-
-  <div class="kinds" role="group" aria-label="Kind of config to show">
-    <span>Open a column to read its</span>
-    <button type="button" data-kind="instructions" aria-pressed="false">Instructions</button>
-    <button type="button" data-kind="rule" aria-pressed="true">Rule</button>
-    <button type="button" data-kind="skill" aria-pressed="false">Skill</button>
-    <button type="button" data-kind="agent" aria-pressed="false">Agent</button>
-    <button type="button" data-kind="mcp" aria-pressed="false">MCP server</button>
-  </div>
-  <div class="programme">
-    <article class="tool source" data-tool="claude">
-      <button class="spine" type="button"><b>Claude Code</b><code></code></button>
-      <div class="sheet">
-        <header><h2>Claude Code</h2><span class="role">You write here</span></header>
-        <div class="files">
-          <section>
-            <h3>.claude/rules/typescript.md</h3>
-            <pre>---
+    <section class="origin" aria-label="Source">
+      <header><h2>Claude Code</h2><span>You write here</span></header>
+      <div class="kinds" role="group" aria-label="Kind of config to show">
+          <button type="button" data-kind="instructions" aria-pressed="false">Instructions</button>
+          <button type="button" data-kind="rule" aria-pressed="true">Rule</button>
+          <button type="button" data-kind="skill" aria-pressed="false">Skill</button>
+          <button type="button" data-kind="agent" aria-pressed="false">Agent</button>
+          <button type="button" data-kind="mcp" aria-pressed="false">MCP server</button>
+      </div>
+      <div class="files">
+        <section>
+          <h3>.claude/rules/typescript.md</h3>
+          <pre>---
 paths:
   - "**/*.ts"
 ---
 
 - Use strict TypeScript
 - Prefer interfaces over type aliases</pre>
-          </section>
-        </div>
+        </section>
       </div>
-    </article>
-    <article class="tool" data-tool="grok">
-      <button class="spine" type="button"><b>Grok Build</b><code>.cursor/rules/typescript.mdc</code></button>
-    </article>
-    <article class="tool" data-tool="copilot">
-      <button class="spine" type="button"><b>Copilot</b><code>.github/instructions/typescript.instructions.md</code></button>
-    </article>
-    <article class="tool" data-tool="devin">
-      <button class="spine" type="button"><b>Devin</b><code>.devin/rules/typescript.md</code></button>
-    </article>
-    <article class="tool" data-tool="kiro">
-      <button class="spine" type="button"><b>Kiro</b><code>.kiro/steering/typescript.md</code></button>
-    </article>
-    <article class="tool" data-tool="antigravity">
-      <button class="spine" type="button"><b>Antigravity</b><code>.agents/rules/typescript.md</code></button>
-    </article>
-    <article class="tool" data-tool="zoocode">
-      <button class="spine" type="button"><b>Zoo Code</b><code>.roo/rules/01-typescript.md</code></button>
-    </article>
-    <article class="tool" data-tool="codex">
-      <button class="spine" type="button"><b>Codex CLI</b><code>AGENTS.md</code></button>
-    </article>
-    <article class="tool" data-tool="opencode">
-      <button class="spine" type="button"><b>OpenCode</b><code>AGENTS.md</code></button>
-    </article>
-    <article class="tool" data-tool="gemini">
-      <button class="spine" type="button"><b>Gemini CLI</b><code>GEMINI.md</code></button>
-    </article>
-    <article class="tool" data-tool="zed">
-      <button class="spine" type="button"><b>Zed</b><code>.rules</code></button>
-    </article>
-    <article class="tool" data-tool="vibe">
-      <button class="spine" type="button"><b>Mistral Vibe</b><code>AGENTS.md</code></button>
-    </article>
-    <article class="tool" data-tool="kilo">
-      <button class="spine" type="button"><b>Kilo Code</b><code>AGENTS.md</code></button>
-    </article>
-    <article class="tool" data-tool="deepseek">
-      <button class="spine" type="button"><b>DeepSeek</b><code>AGENTS.md</code></button>
-    </article>
+    </section>
+    <ol class="stations" aria-label="What conforme writes">
+      <li data-tool="claude" hidden><button type="button" aria-pressed="false"><b>Claude Code</b><code></code></button></li>
+      <li data-tool="grok"><button type="button" aria-pressed="false"><b>Grok Build</b><code>.cursor/rules/typescript.mdc</code></button></li>
+      <li data-tool="copilot"><button type="button" aria-pressed="false"><b>Copilot</b><code>.github/instructions/typescript.instructions.md</code></button></li>
+      <li data-tool="devin"><button type="button" aria-pressed="false"><b>Devin</b><code>.devin/rules/typescript.md</code></button></li>
+      <li data-tool="kiro"><button type="button" aria-pressed="false"><b>Kiro</b><code>.kiro/steering/typescript.md</code></button></li>
+      <li data-tool="antigravity"><button type="button" aria-pressed="false"><b>Antigravity</b><code>.agents/rules/typescript.md</code></button></li>
+      <li data-tool="zoocode"><button type="button" aria-pressed="false"><b>Zoo Code</b><code>.roo/rules/01-typescript.md</code></button></li>
+      <li data-tool="codex"><button type="button" aria-pressed="false"><b>Codex CLI</b><code>AGENTS.md</code></button></li>
+      <li data-tool="opencode"><button type="button" aria-pressed="false"><b>OpenCode</b><code>AGENTS.md</code></button></li>
+      <li data-tool="gemini"><button type="button" aria-pressed="false"><b>Gemini CLI</b><code>GEMINI.md</code></button></li>
+      <li data-tool="zed"><button type="button" aria-pressed="false"><b>Zed</b><code>.rules</code></button></li>
+      <li data-tool="vibe"><button type="button" aria-pressed="false"><b>Mistral Vibe</b><code>AGENTS.md</code></button></li>
+      <li data-tool="kilo"><button type="button" aria-pressed="false"><b>Kilo Code</b><code>AGENTS.md</code></button></li>
+      <li data-tool="deepseek"><button type="button" aria-pressed="false"><b>DeepSeek</b><code>AGENTS.md</code></button></li>
+    </ol>
   </div>
   <p class="after" id="version">Real output of conforme on a five-file sample project.</p>
   <p id="status" class="skip" role="status"></p>
 
-  <div class="columns commands" id="commands">
+  <div class="commands" id="commands">
     <section>
       <h2>Sync</h2>
       <p>Reads your source tool and updates every other tool found in the project. Files that did not change are not touched.</p>
@@ -262,7 +232,7 @@ $ conforme hook install</pre>
     </table>
   </section>
 
-  <section class="band deep">
+  <section class="band notice">
     <h2>Careful with files you wrote</h2>
     <dl class="care">
       <div><dt>Settings are merged, never replaced</dt><dd>In shared files such as <code>.zed/settings.json</code>, only conforme's key changes. Your comments and other settings stay.</dd></div>
