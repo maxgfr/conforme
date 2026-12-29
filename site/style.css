@@ -1,0 +1,368 @@
+/* One colour per tool, the same everywhere on the page. */
+[data-tool="claude"] { --bg: #0b3c6f; --fg: #ffffff; }
+[data-tool="grok"] { --bg: #4fb0e5; --fg: #0a2540; }
+[data-tool="copilot"] { --bg: #8ccbee; --fg: #0a2540; }
+[data-tool="devin"] { --bg: #1b659f; --fg: #ffffff; }
+[data-tool="kiro"] { --bg: #7ab929; --fg: #0a2540; }
+[data-tool="antigravity"] { --bg: #b4d56b; --fg: #0a2540; }
+[data-tool="zoocode"] { --bg: #2b6e2a; --fg: #ffffff; }
+[data-tool="codex"] { --bg: #f39200; --fg: #0a2540; }
+[data-tool="opencode"] { --bg: #f7b544; --fg: #0a2540; }
+[data-tool="gemini"] { --bg: #fbd48a; --fg: #0a2540; }
+[data-tool="zed"] { --bg: #c9d3d8; --fg: #0a2540; }
+[data-tool="vibe"] { --bg: #a9b8c0; --fg: #0a2540; }
+[data-tool="kilo"] { --bg: #4a606d; --fg: #ffffff; }
+[data-tool="deepseek"] { --bg: #dde4e7; --fg: #0a2540; }
+
+/* --- The programme: one column per tool --- */
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 var(--side) 16px;
+}
+.kinds span {
+  margin-right: 8px;
+}
+.kinds button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--ink);
+  background: none;
+  font-weight: 600;
+}
+.kinds button:hover {
+  background: #fff;
+}
+.kinds button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+
+.programme {
+  display: flex;
+  height: clamp(480px, 58vh, 620px);
+  overflow: hidden;
+}
+.tool {
+  container-type: size;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  background: var(--bg);
+  color: var(--fg);
+  transition: flex-grow 0.7s var(--ease);
+}
+.tool.source {
+  order: -1;
+}
+.tool.source {
+  flex-grow: 5.6;
+}
+.tool.open {
+  flex-grow: 6.6;
+}
+.spine {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  padding: 0 0 20px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.spine:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+.spine:focus-visible {
+  outline-offset: -5px;
+}
+.spine b,
+.spine code {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.spine b {
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+}
+.spine code {
+  font-size: 0.75rem;
+}
+@container (max-width: 47px) {
+  .spine code {
+    display: none;
+  }
+}
+.source .spine,
+.open .spine {
+  display: none;
+}
+.sheet {
+  display: none;
+}
+.source .sheet,
+.open .sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100cqw;
+  height: 100%;
+  padding: 24px var(--side) 0;
+  animation: arrive 0.7s var(--ease);
+}
+.open .sheet {
+  padding-inline: clamp(18px, 1.8vw, 30px);
+}
+@keyframes arrive {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.sheet header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.sheet h2 {
+  font-size: 1.75rem;
+}
+.sheet header button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid currentColor;
+  background: none;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.sheet header button:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
+.sheet .role {
+  font-size: 0.9375rem;
+}
+.files {
+  flex: 1;
+  min-height: 0;
+  margin-top: 18px;
+  padding-bottom: 24px;
+  overflow-y: auto;
+  scrollbar-color: currentColor transparent;
+}
+.files h3 {
+  font: 400 0.8125rem/1.4 var(--mono);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+.files pre {
+  margin-top: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.files section + section {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid currentColor;
+}
+.after {
+  padding: 14px var(--side) 0;
+  color: var(--soft);
+  font-size: 0.9375rem;
+}
+
+/* --- Commands --- */
+.commands {
+  grid-template-columns: 5fr 4fr 4fr;
+  margin-top: clamp(56px, 7vw, 96px);
+}
+.commands > :nth-child(1) { background: #4fb0e5; }
+.commands > :nth-child(2) { background: #7ab929; }
+.commands > :nth-child(3) { background: #f39200; }
+
+/* --- What each tool receives --- */
+.matrix {
+  width: 100%;
+  margin-top: 40px;
+  border-collapse: collapse;
+}
+.matrix th {
+  text-align: left;
+}
+.matrix thead th {
+  padding: 0 16px 10px;
+  font-weight: 650;
+}
+.matrix tbody th {
+  width: 17%;
+  min-width: 170px;
+  padding: 12px 16px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.matrix td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--rule);
+}
+.matrix td code {
+  font-size: 0.8125rem;
+}
+.matrix .none {
+  color: var(--soft);
+}
+
+/* --- Care --- */
+.care {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 36px clamp(32px, 6vw, 96px);
+  margin-top: 48px;
+}
+.care dt {
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.care dd {
+  margin-top: 8px;
+  max-width: 36em;
+  color: var(--on-deep-soft);
+}
+
+/* --- Migrate --- */
+.migrate {
+  background: #fbd48a;
+}
+.route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 16px;
+  margin-top: 36px;
+}
+.route label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.route select {
+  min-height: 52px;
+  padding: 0 14px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: #fff;
+  font-size: 1.125rem;
+}
+.migrate .command {
+  margin-top: 20px;
+}
+.migrate .command + p {
+  margin-top: 16px;
+  max-width: 44em;
+}
+
+/* --- Install --- */
+.install {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 40px clamp(32px, 6vw, 96px);
+  margin-top: 44px;
+}
+.install p {
+  margin-top: 10px;
+  max-width: 38em;
+}
+.install .command {
+  margin-top: 16px;
+}
+
+@media (max-width: 860px) {
+  .kinds span {
+    flex-basis: 100%;
+  }
+  .programme {
+    flex-direction: column;
+    height: auto;
+    overflow: visible;
+  }
+  .tool {
+    container-type: inline-size;
+    flex: none;
+    transition: none;
+  }
+  .spine {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 16px;
+    min-height: 52px;
+    padding: 10px var(--side);
+  }
+  .spine b,
+  .spine code {
+    writing-mode: initial;
+    transform: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .spine b {
+    font-size: 1.1875rem;
+  }
+  .source .sheet,
+  .open .sheet {
+    height: auto;
+    padding: 20px var(--side) 0;
+  }
+  .files {
+    overflow: visible;
+  }
+  .care,
+  .install {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .matrix,
+  .matrix tbody,
+  .matrix tr,
+  .matrix th,
+  .matrix td {
+    display: block;
+    width: auto;
+  }
+  .matrix thead {
+    display: none;
+  }
+  .matrix tbody th {
+    width: auto;
+  }
+  .matrix tr + tr {
+    margin-top: 20px;
+  }
+  .matrix td {
+    display: grid;
+    grid-template-columns: 5.5em minmax(0, 1fr);
+    padding: 8px 0;
+  }
+  .matrix td::before {
+    content: attr(data-label);
+    font-weight: 600;
+  }
+}

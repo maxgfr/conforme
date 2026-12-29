@@ -29,6 +29,7 @@ conforme check                 # verify AI configs are in sync (dogfooding)
 6. `src/watch.rs` — if changing watched file patterns
 7. `docs/providers/<tool>.md` — provider-specific documentation
 8. `docs/architecture.md` — module map; this `CLAUDE.md` — key concepts and MCP table (keep `AGENTS.md` under 32 KiB)
+9. `site/` — the website (conforme.maxgfr.fr): the tool count, columns and table of `index.html`, the colours of `style.css`, `TOOLS` in `build-demo.py`, which writes the demo from the released binary
 
 ## Key concepts
 

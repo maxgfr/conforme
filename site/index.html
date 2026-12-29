@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>conforme: one AI coding config for 14 tools</title>
+  <meta name="description" content="Write your AI coding config once, in the tool you use. conforme syncs rules, skills, agents and MCP servers to 13 other tools, each in its own format.">
+  <link rel="canonical" href="https://conforme.maxgfr.fr/">
+  <meta name="theme-color" content="#edf1f2">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="conforme: one AI coding config for 14 tools">
+  <meta property="og:description" content="Write your AI coding config once, in the tool you use. conforme syncs rules, skills, agents and MCP servers to 13 other tools, each in its own format.">
+  <meta property="og:url" content="https://conforme.maxgfr.fr/">
+  <meta property="og:image" content="https://conforme.maxgfr.fr/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/">conforme</a>
+  <nav aria-label="Main">
+    <a href="#commands">Commands</a>
+    <a href="#tools">Tools</a>
+    <a href="#migrate">Migrate</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/maxgfr/conforme">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <div class="opening">
+    <h1>Write it once.<br>Sync 14 tools.</h1>
+    <div>
+      <p>conforme takes the AI coding config of the tool you use and writes it for the 13 others, each in its own format: rules, skills, agents and MCP servers.</p>
+      <div class="command"><code>brew install maxgfr/tap/conforme</code><button type="button">Copy</button></div>
+    </div>
+  </div>
+
+  <div class="kinds" role="group" aria-label="Kind of config to show">
+    <span>Open a column to read its</span>
+    <button type="button" data-kind="instructions" aria-pressed="false">Instructions</button>
+    <button type="button" data-kind="rule" aria-pressed="true">Rule</button>
+    <button type="button" data-kind="skill" aria-pressed="false">Skill</button>
+    <button type="button" data-kind="agent" aria-pressed="false">Agent</button>
+    <button type="button" data-kind="mcp" aria-pressed="false">MCP server</button>
+  </div>
+  <div class="programme">
+    <article class="tool source" data-tool="claude">
+      <button class="spine" type="button"><b>Claude Code</b><code></code></button>
+      <div class="sheet">
+        <header><h2>Claude Code</h2><span class="role">You write here</span></header>
+        <div class="files">
+          <section>
+            <h3>.claude/rules/typescript.md</h3>
+            <pre>---
+paths:
+  - "**/*.ts"
+---
+
+- Use strict TypeScript
+- Prefer interfaces over type aliases</pre>
+          </section>
+        </div>
+      </div>
+    </article>
+    <article class="tool" data-tool="grok">
+      <button class="spine" type="button"><b>Grok Build</b><code>.cursor/rules/typescript.mdc</code></button>
+    </article>
+    <article class="tool" data-tool="copilot">
+      <button class="spine" type="button"><b>Copilot</b><code>.github/instructions/typescript.instructions.md</code></button>
+    </article>
+    <article class="tool" data-tool="devin">
+      <button class="spine" type="button"><b>Devin</b><code>.devin/rules/typescript.md</code></button>
+    </article>
+    <article class="tool" data-tool="kiro">
+      <button class="spine" type="button"><b>Kiro</b><code>.kiro/steering/typescript.md</code></button>
+    </article>
+    <article class="tool" data-tool="antigravity">
+      <button class="spine" type="button"><b>Antigravity</b><code>.agents/rules/typescript.md</code></button>
+    </article>
+    <article class="tool" data-tool="zoocode">
+      <button class="spine" type="button"><b>Zoo Code</b><code>.roo/rules/01-typescript.md</code></button>
+    </article>
+    <article class="tool" data-tool="codex">
+      <button class="spine" type="button"><b>Codex CLI</b><code>AGENTS.md</code></button>
+    </article>
+    <article class="tool" data-tool="opencode">
+      <button class="spine" type="button"><b>OpenCode</b><code>AGENTS.md</code></button>
+    </article>
+    <article class="tool" data-tool="gemini">
+      <button class="spine" type="button"><b>Gemini CLI</b><code>GEMINI.md</code></button>
+    </article>
+    <article class="tool" data-tool="zed">
+      <button class="spine" type="button"><b>Zed</b><code>.rules</code></button>
+    </article>
+    <article class="tool" data-tool="vibe">
+      <button class="spine" type="button"><b>Mistral Vibe</b><code>AGENTS.md</code></button>
+    </article>
+    <article class="tool" data-tool="kilo">
+      <button class="spine" type="button"><b>Kilo Code</b><code>AGENTS.md</code></button>
+    </article>
+    <article class="tool" data-tool="deepseek">
+      <button class="spine" type="button"><b>DeepSeek</b><code>AGENTS.md</code></button>
+    </article>
+  </div>
+  <p class="after" id="version">Real output of conforme on a five-file sample project.</p>
+  <p id="status" class="skip" role="status"></p>
+
+  <div class="columns commands" id="commands">
+    <section>
+      <h2>Sync</h2>
+      <p>Reads your source tool and updates every other tool found in the project. Files that did not change are not touched.</p>
+      <pre tabindex="0">$ conforme sync --from claude
+&gt; Grok Build:
+    wrote .cursor/rules/general.mdc
+    wrote .cursor/rules/typescript.mdc
+&gt; GitHub Copilot:
+    wrote .github/copilot-instructions.md
+    wrote .github/instructions/typescript.instructions.md
+  ! Codex CLI does not support activation modes —
+    all rules will be always-on
+&gt; AGENTS.md (generated from claude)</pre>
+    </section>
+    <section>
+      <h2>Check</h2>
+      <p>Fails with exit code 1 when a copy no longer matches the source. Run it in CI or as a pre-commit hook.</p>
+      <pre tabindex="0">$ conforme check
+x Configs out of sync:
+  Grok Build (1 files differ):
+    .cursor/rules/typescript.mdc
+  AGENTS.md (1 files differ):
+    AGENTS.md
+
+Run conforme sync to fix.</pre>
+    </section>
+    <section>
+      <h2>Watch</h2>
+      <p>Syncs again each time you save. For a preview instead, a dry run prints the diffs and writes nothing.</p>
+      <pre tabindex="0">$ conforme watch
+
+$ conforme sync --dry-run
+
+$ conforme hook install</pre>
+    </section>
+  </div>
+
+  <section class="band" id="tools">
+    <h2>What each tool receives</h2>
+    <p>Where a tool has no rule files of its own, the rules go into the single file it reads.</p>
+    <table class="matrix">
+      <thead>
+        <tr><th scope="col">Tool</th><th scope="col">Rules</th><th scope="col">Skills</th><th scope="col">Agents</th><th scope="col">MCP servers</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row" data-tool="claude">Claude Code</th>
+          <td data-label="Rules"><code>.claude/rules/*.md</code></td>
+          <td data-label="Skills"><code>.claude/skills/</code></td>
+          <td data-label="Agents"><code>.claude/agents/*.md</code></td>
+          <td data-label="MCP"><code>.mcp.json</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="grok">Grok Build</th>
+          <td data-label="Rules"><code>.cursor/rules/*.mdc</code></td>
+          <td data-label="Skills"><code>.cursor/skills/</code></td>
+          <td data-label="Agents"><code>.cursor/agents/*.md</code> and <code>.grok/agents/*.md</code></td>
+          <td data-label="MCP"><code>.cursor/mcp.json</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="copilot">GitHub Copilot</th>
+          <td data-label="Rules"><code>.github/instructions/*.instructions.md</code></td>
+          <td data-label="Skills"><code>.github/skills/</code></td>
+          <td data-label="Agents"><code>.github/agents/*.agent.md</code></td>
+          <td data-label="MCP"><code>.vscode/mcp.json</code> and <code>.github/mcp.json</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="devin">Devin Desktop</th>
+          <td data-label="Rules"><code>.devin/rules/*.md</code></td>
+          <td data-label="Skills"><code>.devin/skills/</code></td>
+          <td data-label="Agents" class="none">Not in this tool's project files</td>
+          <td data-label="MCP"><code>.devin/mcp_config.json</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="kiro">Kiro</th>
+          <td data-label="Rules"><code>.kiro/steering/*.md</code></td>
+          <td data-label="Skills"><code>.kiro/skills/</code></td>
+          <td data-label="Agents"><code>.kiro/agents/*.md</code></td>
+          <td data-label="MCP"><code>.kiro/settings/mcp.json</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="antigravity">Antigravity CLI</th>
+          <td data-label="Rules"><code>.agents/rules/*.md</code></td>
+          <td data-label="Skills"><code>.agents/skills/</code></td>
+          <td data-label="Agents"><code>.agents/agents/*.md</code></td>
+          <td data-label="MCP"><code>.agents/mcp_config.json</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="zoocode">Zoo Code</th>
+          <td data-label="Rules"><code>.roo/rules/*.md</code></td>
+          <td data-label="Skills"><code>.roo/skills/</code></td>
+          <td data-label="Agents" class="none">Not in this tool's project files</td>
+          <td data-label="MCP"><code>.roo/mcp.json</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="codex">Codex CLI</th>
+          <td data-label="Rules"><code>AGENTS.md</code></td>
+          <td data-label="Skills"><code>.agents/skills/</code></td>
+          <td data-label="Agents"><code>.codex/agents/*.toml</code></td>
+          <td data-label="MCP"><code>.codex/config.toml</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="opencode">OpenCode</th>
+          <td data-label="Rules"><code>AGENTS.md</code></td>
+          <td data-label="Skills"><code>.opencode/skills/</code></td>
+          <td data-label="Agents"><code>.opencode/agents/*.md</code></td>
+          <td data-label="MCP"><code>.opencode/opencode.json</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="gemini">Gemini CLI</th>
+          <td data-label="Rules"><code>GEMINI.md</code></td>
+          <td data-label="Skills"><code>.gemini/skills/</code></td>
+          <td data-label="Agents"><code>.gemini/agents/*.md</code></td>
+          <td data-label="MCP"><code>.gemini/settings.json</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="zed">Zed AI</th>
+          <td data-label="Rules"><code>.rules</code></td>
+          <td data-label="Skills"><code>.agents/skills/</code></td>
+          <td data-label="Agents" class="none">Not in this tool's project files</td>
+          <td data-label="MCP"><code>.zed/settings.json</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="vibe">Mistral Vibe</th>
+          <td data-label="Rules"><code>AGENTS.md</code></td>
+          <td data-label="Skills"><code>.vibe/skills/</code></td>
+          <td data-label="Agents"><code>.vibe/agents/*.toml</code></td>
+          <td data-label="MCP"><code>.vibe/config.toml</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="kilo">Kilo Code</th>
+          <td data-label="Rules"><code>AGENTS.md</code></td>
+          <td data-label="Skills"><code>.kilo/skills/</code></td>
+          <td data-label="Agents"><code>.kilo/agents/*.md</code></td>
+          <td data-label="MCP"><code>.kilo/kilo.jsonc</code></td>
+        </tr>
+        <tr>
+          <th scope="row" data-tool="deepseek">DeepSeek Harness</th>
+          <td data-label="Rules"><code>AGENTS.md</code></td>
+          <td data-label="Skills"><code>.dsh/skills/</code></td>
+          <td data-label="Agents" class="none">Not in this tool's project files</td>
+          <td data-label="MCP" class="none">Not in this tool's project files</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="band deep">
+    <h2>Careful with files you wrote</h2>
+    <dl class="care">
+      <div><dt>Settings are merged, never replaced</dt><dd>In shared files such as <code>.zed/settings.json</code>, only conforme's key changes. Your comments and other settings stay.</dd></div>
+      <div><dt>A broken file is left alone</dt><dd>conforme never overwrites a file it cannot parse, and a mistake in its own config is an error, not a silent sync of everything.</dd></div>
+      <div><dt>Variables keep working</dt><dd><code>${GITHUB_TOKEN}</code> in an MCP server is respelled the way each tool expands it.</dd></div>
+      <div><dt>It says what gets lost</dt><dd>When a tool cannot hold something, an activation mode for example, the sync prints a warning that names it.</dd></div>
+    </dl>
+  </section>
+
+  <section class="band migrate" id="migrate">
+    <h2>Changing tools for good?</h2>
+    <p>Migrate moves the project's config to the new tool, then removes the old tool's files.</p>
+    <div class="route">
+      <label for="from">From<select id="from">
+          <option value="claude" selected>Claude Code</option>
+          <option value="grok">Grok Build</option>
+          <option value="copilot">GitHub Copilot</option>
+          <option value="devin">Devin Desktop</option>
+          <option value="kiro">Kiro</option>
+          <option value="antigravity">Antigravity CLI</option>
+          <option value="zoocode">Zoo Code</option>
+          <option value="codex">Codex CLI</option>
+          <option value="opencode">OpenCode</option>
+          <option value="gemini">Gemini CLI</option>
+          <option value="zed">Zed AI</option>
+          <option value="vibe">Mistral Vibe</option>
+          <option value="kilo">Kilo Code</option>
+          <option value="deepseek">DeepSeek Harness</option>
+        </select></label>
+      <label for="to">To<select id="to">
+          <option value="claude">Claude Code</option>
+          <option value="grok">Grok Build</option>
+          <option value="copilot">GitHub Copilot</option>
+          <option value="devin">Devin Desktop</option>
+          <option value="kiro">Kiro</option>
+          <option value="antigravity">Antigravity CLI</option>
+          <option value="zoocode">Zoo Code</option>
+          <option value="codex" selected>Codex CLI</option>
+          <option value="opencode">OpenCode</option>
+          <option value="gemini">Gemini CLI</option>
+          <option value="zed">Zed AI</option>
+          <option value="vibe">Mistral Vibe</option>
+          <option value="kilo">Kilo Code</option>
+          <option value="deepseek">DeepSeek Harness</option>
+        </select></label>
+    </div>
+    <div class="command"><code id="migrate-command">conforme migrate --source claude --output codex</code><button type="button">Copy</button></div>
+    <p>What the new tool cannot hold stays where it is. Every pair of tools is tested in both directions.</p>
+  </section>
+
+  <section class="band" id="install">
+    <h2>Install</h2>
+    <div class="install">
+      <div>
+        <h3>Homebrew, on macOS and Linux</h3>
+        <div class="command"><code>brew install maxgfr/tap/conforme</code><button type="button">Copy</button></div>
+        <p>Or download a binary for macOS, Linux or Windows from the <a href="https://github.com/maxgfr/conforme/releases/latest">latest release</a>.</p>
+      </div>
+      <div>
+        <h3>Then, in your project</h3>
+        <div class="command"><code>conforme init</code><button type="button">Copy</button></div>
+        <p>Start with <code>init</code>, not <code>sync</code>, when several tools already have config: the first <code>sync</code> deletes rules and agents that the source lacks. Commit your files before.</p>
+      </div>
+      <div>
+        <h3>In CI</h3>
+        <div class="command"><code>conforme check</code><button type="button">Copy</button></div>
+        <p>The <a href="https://github.com/maxgfr/conforme#readme">README</a> has the GitHub Actions step, the options of <code>.conformerc.toml</code> and the <code>AGENTS.md</code> format.</p>
+      </div>
+      <div>
+        <h3>For your agent</h3>
+        <div class="command"><code>conforme help-ai</code><button type="button">Copy</button></div>
+        <p>Prints the format of every tool, so an agent can edit the config correctly.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>conforme is open source, under the MIT license.</p>
+  <ul>
+    <li><a href="https://github.com/maxgfr/conforme">GitHub</a></li>
+    <li><a href="https://package-checker.maxgfr.fr/">package-checker.sh</a></li>
+    <li><a href="https://maxgfr.fr/">Made by Maxime Golfier</a></li>
+  </ul>
+</footer>
+</body>
+</html>

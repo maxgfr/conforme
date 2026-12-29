@@ -2,6 +2,8 @@
 
 Sync your AI coding config from any tool to 13 others, or switch a project from one tool to another. Write once, apply everywhere.
 
+See what it writes for each tool: [conforme.maxgfr.fr](https://conforme.maxgfr.fr/).
+
 AGENTS.md is governed by the [Agentic AI Foundation](https://www.linuxfoundation.org/press/linux-foundation-announces-the-formation-of-the-agentic-ai-foundation) (Linux Foundation) with 146+ member organizations including Anthropic, OpenAI, Google, AWS, and Microsoft.
 
 ## Install
