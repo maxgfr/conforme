@@ -110,6 +110,63 @@ fn merge_servers(servers: &mut serde_json::Map<String, Value>, later: &Value) {
     }
 }
 
+/// The first `{env:VAR}` or `{file:path}` of a project's markdown that Kilo
+/// acts on: not `${env:VAR}`, nor on a line starting with `//` (`substitute`,
+/// `packages/opencode/src/config/variable.ts`).
+fn active_reference(text: &str) -> Option<&str> {
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .find_map(|line| {
+            line.match_indices('{').find_map(|(at, _)| {
+                let token = &line[at..];
+                let name = ["{env:", "{file:"]
+                    .iter()
+                    .find_map(|prefix| token.strip_prefix(prefix))?;
+                let end = name.find('}').filter(|end| *end > 0)?;
+                let length = token.len() - name.len() + end + 1;
+                (!line[..at].ends_with('$')).then(|| &token[..length])
+            })
+        })
+}
+
+/// What Kilo does not load as written because its text holds a reference:
+/// "environment references are not allowed in project config" drops the whole
+/// file, silently for an instruction file (`session/instruction.ts` reads it
+/// as empty).
+fn reference_warnings(config: &NormalizedConfig) -> Vec<String> {
+    let instructions = std::iter::once(&config.instructions)
+        .chain(config.rules.iter().map(|rule| &rule.content))
+        .map(|text| ("the instruction file (AGENTS.md)".to_string(), text));
+    let skills = config
+        .skills
+        .iter()
+        .map(|skill| (format!("skill {}", skill.name), &skill.content));
+    let agents = config
+        .agents
+        .iter()
+        .map(|agent| (format!("agent {}", agent.name), &agent.content));
+    let mut warnings: Vec<String> = Vec::new();
+    for (what, text) in instructions.chain(skills).chain(agents) {
+        let Some(reference) = active_reference(text) else {
+            continue;
+        };
+        let effect = if reference.starts_with("{env:") {
+            format!("Kilo refuses it in a project and does not load {what} at all")
+        } else {
+            format!(
+                "Kilo replaces it with that file's text, and does not load {what} at all when the \
+                 file is outside the project"
+            )
+        };
+        let warning =
+            format!("{what} holds {reference}: {effect}; write ${reference} or reword it");
+        if !warnings.contains(&warning) {
+            warnings.push(warning);
+        }
+    }
+    warnings
+}
+
 /// An agent file Kilo loads as a built-in agent's override, not an agent.
 fn is_builtin_agent_file(path: &Path) -> bool {
     path.file_stem()
@@ -176,7 +233,8 @@ impl AiToolAdapter for KiloAdapter {
                 ));
             }
         }
-        let mut layers = crate::skills::AgentLayers::default();
+        warnings.extend(reference_warnings(config));
+        let mut layers = crate::skills::AgentLayers::kilo();
         for name in LOADED_CONFIG_FILES {
             if let Ok(Some(root)) = crate::json_settings::load(&project_root.join(name)) {
                 if let Some(agents) = root.get("agent") {
@@ -249,7 +307,7 @@ impl AiToolAdapter for KiloAdapter {
 
         // Later layers override earlier ones, field by field: the config
         // files, `.kilocode/` and its agent files, then `.kilo/` and its own.
-        let mut layers = crate::skills::AgentLayers::default();
+        let mut layers = crate::skills::AgentLayers::kilo();
         let mut servers = serde_json::Map::new();
         for base in ["", ".kilocode", ".kilo"] {
             for name in LOADED_CONFIG_FILES
@@ -494,5 +552,48 @@ mod tests {
             vec![PathBuf::from("/tmp/test/.kilo/agents/reviewer.md")]
         );
         assert!(files[0].1.contains("mode: subagent"));
+    }
+
+    #[test]
+    fn test_references_kilo_refuses_are_reported() {
+        for (text, found) in [
+            ("Write `{env:TOKEN}` here.", Some("{env:TOKEN}")),
+            ("a {file:./x.md} b", Some("{file:./x.md}")),
+            ("Use ${env:TOKEN}.", None),
+            ("  // {env:TOKEN}", None),
+            ("{env:} and {other}", None),
+        ] {
+            assert_eq!(active_reference(text), found, "{text}");
+        }
+        let config = NormalizedConfig {
+            instructions: "Set {env:TOKEN}.".to_string(),
+            ..Default::default()
+        };
+        let warnings = KiloAdapter.warnings(Path::new("/tmp/test"), &config);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("AGENTS.md") && w.contains("{env:TOKEN}")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn test_agent_layers_merge_field_by_field() {
+        let agents = read_project(&[
+            (
+                "kilo.json",
+                r#"{"agent":{"rev":{"description":"Old","model":"a/b","variant":"high","prompt":"Old."}}}"#,
+            ),
+            (
+                ".kilo/agents/rev.md",
+                "---\ndescription: New\n---\nNew.\n",
+            ),
+        ])
+        .agents;
+        assert_eq!(agents.len(), 1, "{agents:?}");
+        assert_eq!(agents[0].description, "New");
+        assert_eq!(agents[0].content, "New.");
+        assert_eq!(agents[0].model.as_deref(), Some("a/b#high"));
     }
 }

@@ -207,9 +207,21 @@ impl AiToolAdapter for CopilotAdapter {
                 .and_then(|v| v.as_str())
                 .map(str::trim)
                 .filter(|d| !d.is_empty());
-            let activation = match fields.get("applyTo").and_then(|v| v.as_str()) {
-                Some(apply_to) => {
-                    let patterns = split_globs(apply_to);
+            // Copilot CLI's "applyTo field accepts both string and array
+            // values" (changelog, 1.0.6); VS Code only a string.
+            let apply_to = match fields.get("applyTo") {
+                Some(serde_norway::Value::String(globs)) => Some(split_globs(globs)),
+                Some(serde_norway::Value::Sequence(globs)) => Some(
+                    globs
+                        .iter()
+                        .filter_map(|glob| glob.as_str())
+                        .flat_map(split_globs)
+                        .collect(),
+                ),
+                _ => None,
+            };
+            let activation = match apply_to {
+                Some(patterns) => {
                     if patterns.is_empty() {
                         ActivationMode::Always
                     } else {
@@ -239,10 +251,26 @@ impl AiToolAdapter for CopilotAdapter {
 
         // Read subagents (.github/agents/<name>.agent.md); Copilot CLI also
         // discovers them in sub-directories.
-        let agents = crate::skills::read_agents_from_dir(
-            &project_root.join(".github").join("agents"),
-            true,
-        )?;
+        let agent_files =
+            crate::skills::agent_files(&project_root.join(".github").join("agents"), true)?;
+        let mut agents = Vec::new();
+        for path in agent_files {
+            // "An empty tools list (`tools: []`) disables all tools"
+            // (https://docs.github.com/en/copilot/reference/custom-agents-configuration),
+            // while no list means every tool to conforme and the other hosts,
+            // which have no agent without any: it keeps the read-only one.
+            let no_tools = frontmatter::read(&path)?
+                .0
+                .get("tools")
+                .and_then(|tools| tools.as_sequence())
+                .is_some_and(|tools| tools.is_empty());
+            for mut agent in crate::skills::read_agent_files(&[path])? {
+                if no_tools {
+                    agent.tools = vec!["Read".to_string()];
+                }
+                agents.push(agent);
+            }
+        }
 
         // The workspace-root .mcp.json wins over .github/mcp.json for
         // Copilot CLI (verified with 1.0.121: even unique entries of the
@@ -886,5 +914,37 @@ mod tests {
         let files = adapter.generate(root, &config).unwrap();
 
         assert!(files.is_empty());
+    }
+
+    #[test]
+    fn test_read_list_forms_of_copilot_frontmatter() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |path: &str, text: &str| {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            ".github/instructions/ts.instructions.md",
+            "---\napplyTo:\n  - \"**/*.ts\"\n  - \"**/*.tsx\"\n---\nTS.\n",
+        );
+        write(
+            ".github/agents/quiet.agent.md",
+            "---\ndescription: Q\nmodel: [gpt-x, gpt-y]\ntools: []\n---\nTalk.\n",
+        );
+        write(
+            ".github/agents/open.agent.md",
+            "---\ndescription: O\n---\nWork.\n",
+        );
+        let config = CopilotAdapter.read(dir.path()).unwrap();
+        assert_eq!(
+            config.rules[0].activation,
+            ActivationMode::GlobMatch(vec!["**/*.ts".to_string(), "**/*.tsx".to_string()])
+        );
+        let agent = |name: &str| config.agents.iter().find(|a| a.name == name).unwrap();
+        // `tools: []` disables every tool: never "all of them" elsewhere.
+        assert_eq!(agent("quiet").tools, ["Read"]);
+        assert_eq!(agent("quiet").model.as_deref(), Some("gpt-x"));
+        assert!(agent("open").tools.is_empty());
     }
 }

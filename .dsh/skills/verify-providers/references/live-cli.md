@@ -65,7 +65,7 @@ Run from the fixture directory, each tool isolated with its own variable (`CODEX
   - What reaches the model: `copilot -p` with a temporary `HOME`,
     `COPILOT_OFFLINE=true` and `COPILOT_PROVIDER_BASE_URL` pointing at a local
     stand-in for the OpenAI API that logs each request: no login, no real model.
-- **Grok Build** (unified `grok` CLI, see https://docs.grok.com/build/whats-new): use the official current release in an isolated temporary home. `grok --trust inspect --json` lists project rules, skills, MCP and native terminal subagents; `grok mcp list --json` lists server definitions. Verify `.grok/agents/` on the terminal and `.cursor/agents/` for the Agents Window. Legacy `cursor-agent` is distinct.
+- **Grok Build** (unified `grok` CLI, see https://docs.grok.com/build/whats-new): use the official current release in an isolated temporary home (`https://x.ai/cli/unified/latest` names it, `https://x.ai/cli/unified/agent-host-<version>-<os>-<arch>` is the binary, with a `.sha256` beside it). `grok --trust inspect --json` lists project rules, skills, MCP and native terminal subagents; `grok mcp list --json` lists server definitions. Verify `.grok/agents/` on the terminal and `.cursor/agents/` for the Agents Window. Legacy `cursor-agent` is distinct.
 - **Mistral Vibe** (`vibe`): project files load only in a trusted folder. Load
   the project with Vibe's own loaders, in the Python of the installed package,
   run isolated (`-I`), with `VIBE_HOME=<tmp>` holding `trusted_folders.toml`

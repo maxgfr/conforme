@@ -103,9 +103,36 @@ pub(crate) fn read_rules_in(dir: &Path) -> Result<Vec<NormalizedRule>> {
 }
 
 /// The subagents in `agents_dir` (`.agents/agents/`, or a plugin bundle's
-/// `agents/`), built-in overrides left out.
+/// `agents/`), built-in overrides left out: `<name>.md` and
+/// `<name>/agent.md`, "without descending into deeper folders"
+/// (https://antigravity.google/docs/subagents/).
 pub(crate) fn read_agents_in(agents_dir: &Path) -> Result<Vec<crate::config::NormalizedAgent>> {
-    Ok(crate::skills::read_agents_from_dir(agents_dir, false)?
+    let mut agents = crate::skills::read_agents_from_dir(agents_dir, false)?;
+    let mut folders: Vec<PathBuf> = match std::fs::read_dir(agents_dir) {
+        Ok(entries) => entries.filter_map(|e| e.ok()).map(|e| e.path()).collect(),
+        Err(_) => Vec::new(),
+    };
+    folders.sort();
+    for folder in folders {
+        let path = folder.join("agent.md");
+        if !path.is_file() {
+            continue;
+        }
+        let declared = frontmatter::read(&path)?.0.contains_key("name");
+        for mut agent in crate::skills::read_agent_files(&[path])? {
+            if !declared {
+                agent.name = folder
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+            }
+            if !agents.iter().any(|a| a.name == agent.name) {
+                agents.push(agent);
+            }
+        }
+    }
+    Ok(agents
         .into_iter()
         .filter(|agent| !is_builtin_agent(&agent.name))
         .map(|mut agent| {
@@ -330,7 +357,7 @@ impl AiToolAdapter for AntigravityAdapter {
                 hooks: crate::config::read_text(&hooks_path(project_root))
                     .ok()
                     .and_then(|text| crate::json_settings::parse_jsonc(&text).ok())
-                    .map(|doc| crate::hooks::read_antigravity(&doc))
+                    .map(|doc| crate::hooks::read_antigravity_project(&doc))
                     .unwrap_or_default(),
                 ..Default::default()
             },
@@ -1091,5 +1118,19 @@ mod tests {
         for dropped in ["sonnet", "opus", "gpt-4o", "gemini-2.5-pro", ""] {
             assert_eq!(antigravity_model(dropped), None, "{dropped}");
         }
+    }
+
+    #[test]
+    fn test_agent_folders_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let agents = dir.path().join(".agents/agents");
+        std::fs::create_dir_all(agents.join("planner/deep/other")).unwrap();
+        let text = "---\ndescription: P\n---\nPlan.\n";
+        std::fs::write(agents.join("planner/agent.md"), text).unwrap();
+        std::fs::write(agents.join("planner/deep/other/agent.md"), text).unwrap();
+        let config = AntigravityAdapter.read(dir.path()).unwrap();
+        assert_eq!(config.agents.len(), 1, "{:?}", config.agents);
+        assert_eq!(config.agents[0].name, "planner");
+        assert_eq!(config.agents[0].content, "Plan.");
     }
 }

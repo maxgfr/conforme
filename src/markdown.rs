@@ -32,7 +32,7 @@ const MCP_KEYS: &[&str] = &[
 const MARKETPLACE_KEYS: &[&str] = &["github", "git", "directory", "ref", "path", "source"];
 /// A `## Hook:` section: Claude Code's event and tool names; its body is the
 /// command (a code block around it is taken off).
-const HOOK_KEYS: &[&str] = &["event", "matcher", "timeout", "plugin"];
+const HOOK_KEYS: &[&str] = &["event", "matcher", "if", "timeout", "plugin"];
 const PLUGIN_KEYS: &[&str] = &[
     "marketplace",
     "description",
@@ -431,6 +431,7 @@ fn flush_section(
                 name,
                 event,
                 matcher: get("matcher").filter(|m| !m.is_empty() && m != "*"),
+                condition: get("if").filter(|rule| !rule.is_empty()),
                 command,
                 timeout: get("timeout").and_then(|t| t.parse().ok()),
             };
@@ -848,6 +849,9 @@ fn export_hook(out: &mut String, hook: &crate::config::NormalizedHook, plugin: O
     out.push_str(&format!("<!-- event: {} -->\n", encode_text(&hook.event)));
     if let Some(matcher) = &hook.matcher {
         out.push_str(&format!("<!-- matcher: {} -->\n", encode_text(matcher)));
+    }
+    if let Some(condition) = &hook.condition {
+        out.push_str(&format!("<!-- if: {} -->\n", encode_text(condition)));
     }
     if let Some(timeout) = hook.timeout {
         out.push_str(&format!("<!-- timeout: {timeout} -->\n"));

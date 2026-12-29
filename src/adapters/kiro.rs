@@ -25,6 +25,17 @@ fn own_skills(project_root: &Path) -> Result<Vec<crate::config::NormalizedSkill>
     crate::skills::read_skills_from_dir(&project_root.join(".kiro").join("skills"))
 }
 
+/// Whether a file below `.kiro/agents/` belongs to a skill folder: "Nested
+/// directories are supported" (<https://kiro.dev/docs/custom-agents/>), but "A
+/// Skill folder kept under an agents directory no longer loads as a custom
+/// agent" (IDE 1.7.76).
+fn is_in_skill_folder(path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .take_while(|dir| !dir.ends_with(".kiro/agents"))
+        .any(|dir| dir.join("SKILL.md").is_file())
+}
+
 impl AiToolAdapter for KiroAdapter {
     /// What its variable syntax cannot carry (see [`crate::mcp::env_ref_losses`]).
     fn tool_warnings(&self, _project_root: &Path, config: &NormalizedConfig) -> Vec<String> {
@@ -80,7 +91,12 @@ impl AiToolAdapter for KiroAdapter {
         vec![
             ManagedDir::files(project_root.join(".kiro").join("steering"), ".md"),
             ManagedDir::subdirs(project_root.join(".kiro").join("skills")),
-            ManagedDir::files(project_root.join(".kiro").join("agents"), ".md"),
+            ManagedDir::files_except(
+                project_root.join(".kiro").join("agents"),
+                ".md",
+                is_in_skill_folder,
+            )
+            .recursive(),
         ]
     }
 
@@ -130,14 +146,12 @@ impl AiToolAdapter for KiroAdapter {
             skills =
                 crate::skills::read_skills_from_dir(&project_root.join(".agents").join("skills"))?;
         }
-        let mut agents =
-            crate::skills::read_agents_from_dir(&project_root.join(".kiro").join("agents"), false)?;
-        // Kiro's `task` is its task-list tool (aliases `todo`, `todo_list`),
-        // which other hosts would read as their subagent tool.
-        for tool in agents.iter_mut().flat_map(|a| a.tools.iter_mut()) {
-            if tool == "task" {
-                *tool = "todo".to_string();
-            }
+        let mut agent_files =
+            crate::skills::agent_files(&project_root.join(".kiro").join("agents"), true)?;
+        agent_files.retain(|path| !is_in_skill_folder(path));
+        let mut agents = crate::skills::read_agent_files(&agent_files)?;
+        for agent in &mut agents {
+            crate::skills::normalize_kiro_tools(&mut agent.tools);
         }
         let mut mcp_servers = Vec::new();
         let mcp_path = project_root.join(".kiro").join("settings").join("mcp.json");
@@ -620,5 +634,24 @@ mod tests {
         let files = adapter.generate(root, &config).unwrap();
 
         assert!(files.is_empty());
+    }
+
+    #[test]
+    fn test_nested_agents_are_read_but_not_a_skill_folders_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let agents = tmp.path().join(".kiro/agents");
+        std::fs::create_dir_all(agents.join("team")).unwrap();
+        std::fs::create_dir_all(agents.join("kit/docs")).unwrap();
+        std::fs::write(
+            agents.join("team/planner.md"),
+            "---\ndescription: Plan\ntools: [read, task]\n---\nPlan.\n",
+        )
+        .unwrap();
+        std::fs::write(agents.join("kit/SKILL.md"), "---\nname: kit\n---\nK.\n").unwrap();
+        std::fs::write(agents.join("kit/docs/notes.md"), "Notes.\n").unwrap();
+        let config = KiroAdapter.read(tmp.path()).unwrap();
+        assert_eq!(config.agents.len(), 1, "{:?}", config.agents);
+        assert_eq!(config.agents[0].name, "planner");
+        assert_eq!(config.agents[0].tools, ["read", "todo"]);
     }
 }

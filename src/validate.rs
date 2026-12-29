@@ -19,6 +19,10 @@ const CLAUDE_RESERVED_SKILL_NAMES: &[&str] = &["synced", "anthropic-skills"];
 /// 2.1.332).
 const CLAUDE_MAC_RESERVED_SKILL_NAMES: &[&str] = &["computer-use"];
 
+/// Skill names Claude Code's bundled skills take where `/ship` is available:
+/// "Claude Code doesn't load yours" (https://code.claude.com/docs/en/skills).
+const CLAUDE_SHIP_SKILL_NAMES: &[&str] = &["ship", "ship-local", "steward"];
+
 /// The warning for a skill Claude Code will not load because of its name.
 fn claude_reserved_skill_warning(name: &str) -> Option<String> {
     let sanitized = sanitize_name(name);
@@ -30,6 +34,11 @@ fn claude_reserved_skill_warning(name: &str) -> Option<String> {
         Some(format!(
             "Skill '{name}' uses a name Claude Code reserves on a Mac with computer use on; \
              Claude Code skips it there"
+        ))
+    } else if CLAUDE_SHIP_SKILL_NAMES.contains(&sanitized.as_str()) {
+        Some(format!(
+            "Skill '{name}' has the name of a skill bundled with Claude Code's /ship; where /ship \
+             is available, Claude Code does not load yours as a command"
         ))
     } else {
         None
@@ -714,6 +723,9 @@ mod tests {
         assert!(claude_reserved_skill_warning("Computer Use")
             .unwrap()
             .contains("on a Mac with computer use on"));
+        assert!(claude_reserved_skill_warning("ship-local")
+            .unwrap()
+            .contains("/ship"));
         assert!(claude_reserved_skill_warning("claude-ai").is_none());
         assert!(claude_reserved_skill_warning("deploy").is_none());
     }

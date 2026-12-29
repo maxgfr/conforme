@@ -2268,6 +2268,7 @@ fn plugin_config() -> NormalizedConfig {
             event: "PreToolUse".to_string(),
             matcher: Some("Bash".to_string()),
             command: "${PLUGIN_ROOT}/guard.sh".to_string(),
+            condition: None,
             timeout: Some(10),
         }],
         files: [("README.md".to_string(), "# Review kit\n".to_string())].into(),

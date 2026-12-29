@@ -24,8 +24,9 @@ const INSTRUCTION_FILES: &[&str] = &["AGENTS.md"];
 /// Names a synced subagent may not take in `.vibe/agents/`. Vibe's built-in
 /// agents (`BuiltinAgentName` in Vibe 3.2.1 `vibe/core/agents/models.py`:
 /// `default`, `explore`) are replaced by a custom file of that name;
-/// `default` is "the standard agent, used when `default_agent` is unset"
-/// (https://docs.mistral.ai/vibe/code/cli/agents), so a subagent there would
+/// `default` is the one a session starts on when `default_agent` is not set
+/// ("When unset, Vibe uses default",
+/// https://docs.mistral.ai/vibe/code/cli/agents), so a subagent there would
 /// become the start agent and Vibe would fail (a subagent cannot start a
 /// session). The approval policies (`ApprovalPolicyName`: ask, accept-edits,
 /// smart-approve, auto-approve) are no agents since Vibe 3.1.4, and "a

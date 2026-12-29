@@ -37,6 +37,36 @@ pub fn claude_root(command: &str) -> String {
         .replace("${PLUGIN_DATA}", "${CLAUDE_PLUGIN_DATA}")
 }
 
+/// Claude Code's reference to the project's folder in a hook, which no other
+/// tool sets for a project hook.
+const PROJECT_DIR: &str = "${CLAUDE_PROJECT_DIR}";
+
+/// The same folder for the others: Codex's own examples resolve a script
+/// "from the git root" this way (https://learn.chatgpt.com/docs/hooks).
+const GIT_ROOT: &str = "$(git rev-parse --show-toplevel)";
+
+/// `command` with the project's folder spelled for a tool other than Claude
+/// Code.
+fn git_root(command: &str) -> String {
+    command
+        .replace(PROJECT_DIR, GIT_ROOT)
+        .replace("$CLAUDE_PROJECT_DIR", GIT_ROOT)
+}
+
+/// [`git_root`] reversed.
+fn claude_project_dir(command: &str) -> String {
+    command.replace(GIT_ROOT, PROJECT_DIR)
+}
+
+/// The folder Antigravity runs a project hook in: "relative `command` paths
+/// resolve relative to the directory containing `hooks.json`, which is
+/// `.agents/` here" (https://antigravity.google/docs/hooks/). Every other tool
+/// starts at the project's.
+const LEAVE_AGENTS_DIR: &str = "cd .. && ";
+
+/// A command written to run in `.agents/`, for the tools that run it elsewhere.
+const ENTER_AGENTS_DIR: &str = "cd \"${CLAUDE_PROJECT_DIR}/.agents\" && ";
+
 /// A plugin hook's command for Antigravity, which runs it with "their working
 /// directory (`cwd`) set to `<plugin-root>`" and asks for "relative paths
 /// (such as `node ./scripts/policy.mjs`) rather than `${PLUGIN_ROOT}`"
@@ -77,6 +107,38 @@ fn matcher_names(matcher: &str) -> Vec<&str> {
     matcher.split(['|', ',']).map(str::trim).collect()
 }
 
+/// A Claude Code matcher for a tool that has only the `|` form: Codex and
+/// Copilot take `Edit, Write` for a regular expression
+/// (`codex-rs/hooks/src/engine/matcher.rs`;
+/// https://docs.github.com/en/copilot/reference/hooks-reference). Only a list
+/// of names is respelled ("Only letters, digits, `_`, `-`, spaces, `,`, and
+/// `|`", https://code.claude.com/docs/en/hooks), never a pattern.
+fn piped_matcher(matcher: &str) -> String {
+    let is_list = matcher
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "_- ,|".contains(c));
+    if is_list && matcher.contains(',') {
+        let names = matcher_names(matcher);
+        names
+            .into_iter()
+            .filter(|name| !name.is_empty())
+            .collect::<Vec<_>>()
+            .join("|")
+    } else {
+        matcher.to_string()
+    }
+}
+
+/// The warning for a hook narrowed by Claude Code's `if`, which `tool` lacks.
+fn condition_warning(hook: &NormalizedHook, owner: &str, tool: &str) -> Option<String> {
+    let condition = hook.condition.as_ref()?;
+    Some(format!(
+        "{owner}: hook {} is not written: {tool} has no `if` filter, so it would run on more \
+         than {condition}",
+        hook.name
+    ))
+}
+
 /// `PreToolUse` → `pre-tool-use`, for a hook's generated name.
 fn kebab(event: &str) -> String {
     let mut out = String::new();
@@ -102,8 +164,9 @@ fn name_hooks(hooks: &mut [NormalizedHook]) {
 }
 
 /// The hooks of a Claude Code `hooks` object (`{Event: [{matcher, hooks:
-/// [{type: "command", command, timeout}]}]}`); a handler of another type
-/// (`http`, `prompt`, …) is left out.
+/// [{type: "command", command, args, if, timeout}]}]}`); a handler of another
+/// type (`http`, `prompt`, …) is left out. With `args`, "`command` is resolved
+/// as an executable and spawned directly", so both become one shell command.
 pub fn read_claude(hooks: &Value) -> Vec<NormalizedHook> {
     let mut out = Vec::new();
     let Some(events) = hooks.as_object() else {
@@ -128,11 +191,20 @@ pub fn read_claude(hooks: &Value) -> Vec<NormalizedHook> {
                 let Some(command) = handler.get("command").and_then(Value::as_str) else {
                     continue;
                 };
+                let command = match handler.get("args") {
+                    Some(Value::Array(_)) => shell_line(command, handler),
+                    _ => command.to_string(),
+                };
                 out.push(NormalizedHook {
                     name: String::new(),
                     event: event.clone(),
                     matcher: matcher.clone(),
-                    command: normalize_root(command),
+                    condition: handler
+                        .get("if")
+                        .and_then(Value::as_str)
+                        .filter(|rule| !rule.trim().is_empty())
+                        .map(str::to_string),
+                    command: claude_project_dir(&normalize_root(&command)),
                     timeout: handler.get("timeout").and_then(Value::as_u64),
                 });
             }
@@ -153,6 +225,9 @@ fn matcher_groups(hooks: &[NormalizedHook], root: fn(&str) -> String) -> Value {
     let mut events: Map<String, Value> = Map::new();
     for hook in hooks {
         let mut handler = json!({ "type": "command", "command": root(&hook.command) });
+        if let Some(condition) = &hook.condition {
+            handler["if"] = json!(condition);
+        }
         if let Some(timeout) = hook.timeout {
             handler["timeout"] = json!(timeout);
         }
@@ -195,7 +270,7 @@ const CODEX_EVENTS: &[&str] = &[
 /// Codex has, and a warning for each of the others.
 pub fn codex_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>, Vec<String>) {
     let (kept, warnings) = on_events(hooks, CODEX_EVENTS, owner, "Codex");
-    let json = (!kept.is_empty()).then(|| claude_json(&kept));
+    let json = (!kept.is_empty()).then(|| matcher_groups(&kept, |c| git_root(&claude_root(c))));
     (json, warnings)
 }
 
@@ -206,11 +281,12 @@ pub fn codex_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>, Vec<
 /// rust-v0.177.4); [`read_claude`] reads either back as `${PLUGIN_ROOT}`.
 pub fn codex_plugin_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>, Vec<String>) {
     let (kept, warnings) = on_events(hooks, CODEX_EVENTS, owner, "Codex");
-    let json = (!kept.is_empty()).then(|| matcher_groups(&kept, normalize_root));
+    let json = (!kept.is_empty()).then(|| matcher_groups(&kept, |c| git_root(&normalize_root(c))));
     (json, warnings)
 }
 
-/// The hooks on one of `events`, and a warning for each other one.
+/// The hooks on one of `events`, their matcher in the `|` form
+/// ([`piped_matcher`]), and a warning for each one `tool` cannot run.
 fn on_events(
     hooks: &[NormalizedHook],
     events: &[&str],
@@ -220,8 +296,13 @@ fn on_events(
     let mut kept = Vec::new();
     let mut warnings = Vec::new();
     for hook in hooks {
-        if events.contains(&hook.event.as_str()) {
-            kept.push(hook.clone());
+        if let Some(warning) = condition_warning(hook, owner, tool) {
+            warnings.push(warning);
+        } else if events.contains(&hook.event.as_str()) {
+            kept.push(NormalizedHook {
+                matcher: hook.matcher.as_deref().map(piped_matcher),
+                ..hook.clone()
+            });
         } else {
             warnings.push(format!(
                 "{owner}: hook {} is not written: {tool} has no {} event",
@@ -270,7 +351,7 @@ pub fn copilot_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>, Ve
     }
     let mut out: Map<String, Value> = Map::new();
     for hook in &kept {
-        let mut entry = json!({ "type": "command", "command": hook.command });
+        let mut entry = json!({ "type": "command", "command": git_root(&hook.command) });
         if let Some(matcher) = &hook.matcher {
             entry["matcher"] = json!(matcher);
         }
@@ -331,7 +412,8 @@ pub fn read_copilot(hooks: &Value) -> Vec<NormalizedHook> {
                     .and_then(Value::as_str)
                     .filter(|m| !m.is_empty() && *m != "*")
                     .map(str::to_string),
-                command,
+                condition: None,
+                command: claude_project_dir(&command),
                 timeout: entry
                     .get("timeoutSec")
                     .or_else(|| entry.get("timeout"))
@@ -353,15 +435,37 @@ pub fn read_copilot(hooks: &Value) -> Vec<NormalizedHook> {
 /// `session_start` / `session_end`, which "run when a session starts,
 /// resumes, is cleared or forked" and "when a session ends" (CHANGELOG
 /// 3.1.1), for project hooks and plugin hooks alike (`_session_hooks`,
-/// `vibe/app_server/_runtime.py`). `pre_agent` and `notification` have no
-/// Claude Code event of the same meaning.
+/// `vibe/app_server/_runtime.py`). `pre_agent` "Fires once per turn, after you
+/// send a message and before the model reads it", as `UserPromptSubmit` does.
+/// `pre_agent` and `post_agent` also run for subagents, so they are written
+/// with `match = "main"`; `post_agent` on a subagent's name is Claude Code's
+/// `SubagentStop` (https://docs.mistral.ai/vibe/code/cli/hooks).
+/// `notification` has no Claude Code event of the same meaning.
 const VIBE_EVENTS: &[(&str, &str)] = &[
     ("PreToolUse", "pre_tool"),
     ("PostToolUse", "post_tool"),
+    ("UserPromptSubmit", "pre_agent"),
     ("Stop", "post_agent"),
+    ("SubagentStop", "post_agent"),
     ("SessionStart", "session_start"),
     ("SessionEnd", "session_end"),
 ];
+
+/// The `match` of Vibe's agent hooks for the main agent alone.
+const VIBE_MAIN_AGENT: &str = "main";
+
+/// The seconds Claude Code gives a command hook that sets no `timeout`, where
+/// Vibe gives 60 (`_DEFAULT_HOOK_TIMEOUT`, `vibe/core/hooks/models.py`):
+/// 600, except "`UserPromptSubmit` …: 30 seconds" and `SessionEnd`, whose
+/// hooks "share a 1.5-second budget" (https://code.claude.com/docs/en/hooks),
+/// left to Vibe.
+fn claude_default_timeout(event: &str) -> Option<u64> {
+    match event {
+        "SessionEnd" => None,
+        "UserPromptSubmit" => Some(30),
+        _ => Some(600),
+    }
+}
 
 /// Claude Code's session events, whose matcher is not a tool name: a
 /// SessionStart source (`startup`, `resume`, `clear`, `compact`) or a
@@ -390,7 +494,9 @@ const CLAUDE_TOOLS: &[&str] = &[
 
 /// A Claude Code matcher as a Vibe `match`: one tool name, or `re:^(a|b)$`
 /// for several; `None` when a name has no Vibe equivalent or the matcher is
-/// a pattern, not a list of names.
+/// a pattern, not a list of names. `Bash` is two tools: "Commands the agent
+/// starts in the background go through `process_start` instead of `bash`, so
+/// match both in shell guards" (https://docs.mistral.ai/vibe/code/cli/hooks).
 fn vibe_match(matcher: &str) -> Option<String> {
     let names = matcher_names(matcher);
     if names
@@ -404,6 +510,9 @@ fn vibe_match(matcher: &str) -> Option<String> {
         let tool = crate::skills::vibe_tool(name)?;
         if !tools.contains(&tool) {
             tools.push(tool);
+            if tool == "bash" {
+                tools.push(VIBE_BACKGROUND_SHELL);
+            }
         }
     }
     Some(match tools.as_slice() {
@@ -412,36 +521,50 @@ fn vibe_match(matcher: &str) -> Option<String> {
     })
 }
 
+/// Vibe's tool for a command started in the background.
+const VIBE_BACKGROUND_SHELL: &str = "process_start";
+
 /// Tool names Vibe retired (`RETIRED_TOOL_NAMES`, Vibe 3.2.3), which conforme
 /// no longer writes but still reads back from a `match`: hand-written, or
 /// from an older conforme.
 const VIBE_RETIRED_TOOLS: &[(&str, &str)] = &[("grep", "Grep"), ("task", "Task")];
 
-/// A Vibe `match` read back as a Claude Code matcher.
+/// A Vibe `match` read back as a Claude Code matcher: a tool name, or a `re:`
+/// list of them, anchored and in parentheses or not (Vibe's documentation
+/// writes `re:bash|process_start`). Any other pattern is kept as written.
 fn claude_matcher(vibe: &str) -> String {
-    let names: Vec<&str> = match vibe
-        .strip_prefix("re:^(")
-        .and_then(|rest| rest.strip_suffix(")$"))
-    {
-        Some(inner) => inner.split('|').collect(),
-        None => vec![vibe],
+    let list = vibe.strip_prefix("re:").map_or(vibe, |pattern| {
+        let pattern = pattern.strip_prefix('^').unwrap_or(pattern);
+        let pattern = pattern.strip_suffix('$').unwrap_or(pattern);
+        pattern
+            .strip_prefix('(')
+            .and_then(|inner| inner.strip_suffix(')'))
+            .unwrap_or(pattern)
+    });
+    let is_name = |name: &str| {
+        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     };
-    names
-        .iter()
-        .map(|vibe_name| {
-            CLAUDE_TOOLS
-                .iter()
-                .find(|claude| crate::skills::vibe_tool(claude) == Some(vibe_name))
-                .or_else(|| {
-                    VIBE_RETIRED_TOOLS
-                        .iter()
-                        .find(|(vibe, _)| vibe == vibe_name)
-                        .map(|(_, claude)| claude)
-                })
-                .map_or_else(|| vibe_name.to_string(), |claude| claude.to_string())
-        })
-        .collect::<Vec<_>>()
-        .join("|")
+    if !list.split('|').all(is_name) {
+        return vibe.to_string();
+    }
+    let mut names: Vec<String> = Vec::new();
+    for vibe_name in list.split('|') {
+        let claude = CLAUDE_TOOLS
+            .iter()
+            .find(|claude| crate::skills::vibe_tool(claude) == Some(vibe_name))
+            .or_else(|| {
+                VIBE_RETIRED_TOOLS
+                    .iter()
+                    .chain(&[(VIBE_BACKGROUND_SHELL, "Bash")])
+                    .find(|(vibe, _)| *vibe == vibe_name)
+                    .map(|(_, claude)| claude)
+            })
+            .map_or_else(|| vibe_name.to_string(), |claude| claude.to_string());
+        if !names.contains(&claude) {
+            names.push(claude);
+        }
+    }
+    names.join("|")
 }
 
 /// A Vibe `hooks.toml` (`[[hooks]]` with `name`, `type`, `match`, `command`,
@@ -451,6 +574,10 @@ pub fn vibe_toml(hooks: &[NormalizedHook], owner: &str) -> (Option<String>, Vec<
     let mut warnings = Vec::new();
     let mut array = toml_edit::ArrayOfTables::new();
     for hook in hooks {
+        if let Some(warning) = condition_warning(hook, owner, "Vibe") {
+            warnings.push(warning);
+            continue;
+        }
         let Some((_, kind)) = VIBE_EVENTS.iter().find(|(e, _)| *e == hook.event) else {
             warnings.push(format!(
                 "{owner}: hook {} is not written: Vibe has no {} event",
@@ -468,7 +595,23 @@ pub fn vibe_toml(hooks: &[NormalizedHook], owner: &str) -> (Option<String>, Vec<
             continue;
         }
         let matcher = match &hook.matcher {
-            Some(m) if hook.event != "Stop" => match vibe_match(m) {
+            // Claude Code ignores a matcher on these two.
+            _ if ["Stop", "UserPromptSubmit"].contains(&hook.event.as_str()) => {
+                Some(VIBE_MAIN_AGENT.to_string())
+            }
+            subagent if hook.event == "SubagentStop" => match subagent {
+                Some(name) if crate::config::sanitize_name(name) == *name => Some(name.clone()),
+                _ => {
+                    warnings.push(format!(
+                        "{owner}: hook {} is not written: Vibe's post_agent names one subagent, \
+                         and a SubagentStop hook without exactly one in its matcher would run \
+                         for the main agent too",
+                        hook.name
+                    ));
+                    continue;
+                }
+            },
+            Some(m) => match vibe_match(m) {
                 Some(vibe) => Some(vibe),
                 None => {
                     warnings.push(format!(
@@ -478,7 +621,7 @@ pub fn vibe_toml(hooks: &[NormalizedHook], owner: &str) -> (Option<String>, Vec<
                     continue;
                 }
             },
-            _ => None,
+            None => None,
         };
         let mut table = toml_edit::Table::new();
         table["name"] = toml_edit::value(&hook.name);
@@ -486,8 +629,8 @@ pub fn vibe_toml(hooks: &[NormalizedHook], owner: &str) -> (Option<String>, Vec<
         if let Some(matcher) = matcher {
             table["match"] = toml_edit::value(matcher);
         }
-        table["command"] = toml_edit::value(&hook.command);
-        if let Some(timeout) = hook.timeout {
+        table["command"] = toml_edit::value(git_root(&hook.command));
+        if let Some(timeout) = hook.timeout.or_else(|| claude_default_timeout(&hook.event)) {
             table["timeout"] = toml_edit::value(timeout as i64);
         }
         array.push(table);
@@ -521,18 +664,23 @@ pub fn read_vibe(text: &str) -> Result<Vec<NormalizedHook>> {
         let Some((event, _)) = VIBE_EVENTS.iter().find(|(_, k)| *k == kind) else {
             continue;
         };
+        let on_main = |m: &String| m.eq_ignore_ascii_case(VIBE_MAIN_AGENT);
+        let (event, matcher) = match (kind.as_str(), text("match").filter(|m| m != "*")) {
+            ("pre_agent" | "post_agent", None) => (*event, None),
+            ("pre_agent" | "post_agent", Some(agent)) if on_main(&agent) => (*event, None),
+            ("post_agent", Some(agent)) => ("SubagentStop", Some(agent)),
+            // Claude Code has no prompt event for a subagent.
+            ("pre_agent", Some(_)) => continue,
+            // A session hook's `match` is a source or a reason, not a tool.
+            ("session_start" | "session_end", source) => (*event, source),
+            (_, tools) => (*event, tools.map(|m| claude_matcher(&m))),
+        };
         out.push(NormalizedHook {
             name: text("name").unwrap_or_default(),
             event: event.to_string(),
-            // A session hook's `match` is a source or a reason, not a tool.
-            matcher: text("match").map(|m| {
-                if SESSION_EVENTS.contains(event) {
-                    m
-                } else {
-                    claude_matcher(&m)
-                }
-            }),
-            command,
+            matcher,
+            condition: None,
+            command: claude_project_dir(&command),
             timeout: hook
                 .get("timeout")
                 .and_then(|t| t.as_integer().or_else(|| t.as_float().map(|f| f as i64)))
@@ -572,6 +720,12 @@ const ANTIGRAVITY_TOOLS: &[(&str, &str)] = &[
     ("LS", "list_dir"),
     ("NotebookEdit", "notebook_edit"),
 ];
+
+/// The search tools only some agents still have: 1.2.7 retired them "from the
+/// default baseline while keeping them available to custom agents that
+/// explicitly list them in `tools`"
+/// (https://github.com/google-antigravity/antigravity-cli/releases).
+const ANTIGRAVITY_CUSTOM_AGENT_TOOLS: &[&str] = &["grep_search", "find_by_name", "list_dir"];
 
 /// Antigravity's retired tool names, which earlier conforme versions wrote
 /// and which no longer match: read back as Claude Code's, never written.
@@ -623,6 +777,10 @@ pub fn antigravity_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>
     let mut warnings = Vec::new();
     let mut events: Map<String, Value> = Map::new();
     for hook in hooks {
+        if let Some(warning) = condition_warning(hook, owner, "Antigravity") {
+            warnings.push(warning);
+            continue;
+        }
         if !ANTIGRAVITY_EVENTS.contains(&hook.event.as_str()) {
             warnings.push(format!(
                 "{owner}: hook {} is not written: Antigravity has no {} event",
@@ -630,7 +788,7 @@ pub fn antigravity_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>
             ));
             continue;
         }
-        let mut handler = json!({ "type": "command", "command": hook.command });
+        let mut handler = json!({ "type": "command", "command": git_root(&hook.command) });
         if let Some(timeout) = hook.timeout {
             handler["timeout"] = json!(timeout);
         }
@@ -649,6 +807,19 @@ pub fn antigravity_json(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>
                     }
                 },
             };
+            let custom_only: Vec<&str> = matcher
+                .split('|')
+                .filter(|tool| ANTIGRAVITY_CUSTOM_AGENT_TOOLS.contains(tool))
+                .collect();
+            if !custom_only.is_empty() {
+                warnings.push(format!(
+                    "{owner}: hook {} matches {}, which only a custom agent listing it in \
+                     `tools` has: the default agent searches through run_command, so the hook does \
+                     not run there",
+                    hook.name,
+                    custom_only.join(", ")
+                ));
+            }
             let mut group = Map::new();
             group.insert("matcher".into(), Value::String(matcher));
             group.insert("hooks".into(), json!([handler]));
@@ -710,7 +881,8 @@ pub fn read_antigravity(doc: &Value) -> Vec<NormalizedHook> {
                         name: String::new(),
                         event: event.to_string(),
                         matcher: matcher.clone(),
-                        command: command.to_string(),
+                        condition: None,
+                        command: claude_project_dir(command),
                         timeout: handler.get("timeout").and_then(Value::as_u64),
                     });
                 }
@@ -755,6 +927,7 @@ pub fn read_portable(doc: &Value) -> Vec<NormalizedHook> {
                 name: String::new(),
                 event: event.to_string(),
                 matcher: None,
+                condition: None,
                 command: shell_line(&command, handler),
                 timeout: None,
             });
@@ -781,8 +954,8 @@ fn shell_line(program: &str, handler: &Value) -> String {
         .join(" ")
 }
 
-/// `word` as one word of a shell command, `${PLUGIN_ROOT}` and
-/// `${PLUGIN_DATA}` still expanded.
+/// `word` as one word of a shell command, the folder placeholders
+/// (`${PLUGIN_ROOT}`, `${CLAUDE_PROJECT_DIR}`, …) still expanded.
 fn shell_word(word: &str) -> String {
     let plain = |text: &str| {
         text.chars()
@@ -791,7 +964,13 @@ fn shell_word(word: &str) -> String {
     if !word.is_empty() && plain(word) {
         return word.to_string();
     }
-    let variables = ["${PLUGIN_ROOT}", "${PLUGIN_DATA}"];
+    let variables = [
+        "${PLUGIN_ROOT}",
+        "${PLUGIN_DATA}",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "${CLAUDE_PLUGIN_DATA}",
+        PROJECT_DIR,
+    ];
     if !variables.iter().any(|v| word.contains(v)) {
         return format!("'{}'", word.replace('\'', "'\\''"));
     }
@@ -879,13 +1058,39 @@ pub fn read_vibe_project(text: &str) -> Result<Vec<NormalizedHook>> {
 
 /// The `conforme` group of an Antigravity `hooks.json` for `hooks`: the
 /// value to set under that key, and a warning for each hook it cannot
-/// express. Other groups are the user's.
+/// express. Other groups are the user's. Each command first leaves `.agents/`,
+/// where Antigravity starts it.
 pub fn antigravity_group(hooks: &[NormalizedHook], owner: &str) -> (Option<Value>, Vec<String>) {
-    let (doc, warnings) = antigravity_json(hooks, owner);
+    let hooks: Vec<NormalizedHook> = hooks
+        .iter()
+        .map(|h| NormalizedHook {
+            command: match h.command.strip_prefix(ENTER_AGENTS_DIR) {
+                Some(command) => command.to_string(),
+                None => format!("{LEAVE_AGENTS_DIR}{}", h.command),
+            },
+            ..h.clone()
+        })
+        .collect();
+    let (doc, warnings) = antigravity_json(&hooks, owner);
     (
         doc.and_then(|d| d.get(ANTIGRAVITY_GROUP).cloned()),
         warnings,
     )
+}
+
+/// The project hooks of an Antigravity `.agents/hooks.json`, every group's,
+/// with the folder each one runs in ([`antigravity_group`] reversed).
+pub fn read_antigravity_project(doc: &Value) -> Vec<NormalizedHook> {
+    read_antigravity(doc)
+        .into_iter()
+        .map(|h| NormalizedHook {
+            command: match h.command.strip_prefix(LEAVE_AGENTS_DIR) {
+                Some(command) => command.to_string(),
+                None => format!("{ENTER_AGENTS_DIR}{}", h.command),
+            },
+            ..h
+        })
+        .collect()
 }
 
 /// The key of conforme's group in an Antigravity `hooks.json`.
@@ -910,6 +1115,7 @@ mod tests {
             name: String::new(),
             event: event.to_string(),
             matcher: matcher.map(str::to_string),
+            condition: None,
             command: command.to_string(),
             timeout: Some(30),
         }
@@ -946,14 +1152,18 @@ mod tests {
         let (text, warnings) = vibe_toml(&hooks, "plugin kit");
         let text = text.unwrap();
         assert!(
-            text.contains("type = \"pre_tool\"") && text.contains("match = \"bash\""),
+            text.contains("type = \"pre_tool\"")
+                && text.contains("match = \"re:^(bash|process_start)$\""),
             "{text}"
         );
         assert!(
             text.contains("match = \"re:^(edit|write_file)$\""),
             "{text}"
         );
-        assert!(text.contains("type = \"post_agent\""), "{text}");
+        assert!(
+            text.contains("type = \"post_agent\"\nmatch = \"main\""),
+            "{text}"
+        );
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         let back = read_vibe(&text).unwrap();
         assert_eq!(back.len(), 3);
@@ -1211,5 +1421,169 @@ mod tests {
             ),
             "Read|Write|Edit|MultiEdit"
         );
+    }
+
+    #[test]
+    fn test_claude_exec_form_and_if_are_read() {
+        // With `args`, "`command` is resolved as an executable and spawned
+        // directly": both are the command.
+        let read = read_claude(&json!({ "PreToolUse": [{ "matcher": "Bash", "hooks": [{
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/check it.js", "--fix"],
+            "if": "Bash(git *)"
+        }] }] }));
+        assert_eq!(
+            read[0].command,
+            "node \"${CLAUDE_PROJECT_DIR}/check it.js\" --fix"
+        );
+        assert_eq!(read[0].condition.as_deref(), Some("Bash(git *)"));
+        assert_eq!(
+            claude_json(&read)["PreToolUse"][0]["hooks"][0]["if"],
+            "Bash(git *)"
+        );
+        // No other tool has the filter: the hook would run on every command.
+        for (written, warnings) in [
+            codex_json(&read, "project"),
+            copilot_json(&read, "project"),
+            antigravity_json(&read, "project"),
+        ] {
+            assert!(written.is_none(), "{written:?}");
+            assert!(warnings[0].contains("no `if` filter"), "{warnings:?}");
+        }
+        let (vibe, warnings) = vibe_toml(&read, "project");
+        assert!(vibe.is_none() && warnings.len() == 1, "{warnings:?}");
+    }
+
+    #[test]
+    fn test_project_dir_is_respelled_outside_claude_code() {
+        let hooks = [hook("Stop", None, "\"$CLAUDE_PROJECT_DIR\"/done.sh")];
+        let expected = "\"$(git rev-parse --show-toplevel)\"/done.sh";
+        let codex = codex_json(&hooks, "project").0.unwrap();
+        assert_eq!(codex["Stop"][0]["hooks"][0]["command"], expected);
+        let copilot = copilot_json(&hooks, "project").0.unwrap();
+        assert_eq!(copilot["Stop"][0]["command"], expected);
+        let vibe = vibe_toml(&hooks, "project").0.unwrap();
+        let back = read_vibe(&vibe).unwrap();
+        assert_eq!(back[0].command, "\"${CLAUDE_PROJECT_DIR}\"/done.sh");
+        assert_eq!(read_claude(&codex)[0].command, back[0].command);
+    }
+
+    #[test]
+    fn test_comma_matchers_are_piped_for_codex_and_copilot() {
+        let hooks = [
+            hook("PreToolUse", Some("Edit, Write"), "./a.sh"),
+            hook("PreToolUse", Some("mcp__a__.{1,2}"), "./b.sh"),
+        ];
+        let codex = codex_json(&hooks, "project").0.unwrap();
+        assert_eq!(codex["PreToolUse"][0]["matcher"], "Edit|Write");
+        assert_eq!(codex["PreToolUse"][1]["matcher"], "mcp__a__.{1,2}");
+        let copilot = copilot_json(&hooks, "project").0.unwrap();
+        assert_eq!(copilot["PreToolUse"][0]["matcher"], "Edit|Write");
+    }
+
+    #[test]
+    fn test_vibe_agent_hooks_name_the_agent() {
+        let hooks = vec![
+            NormalizedHook {
+                name: "prompt".to_string(),
+                ..hook("UserPromptSubmit", None, "./prompt.sh")
+            },
+            NormalizedHook {
+                name: "sub".to_string(),
+                ..hook("SubagentStop", Some("reviewer"), "./sub.sh")
+            },
+        ];
+        let (toml, warnings) = vibe_toml(&hooks, "project");
+        let toml = toml.unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(
+            toml.contains("type = \"pre_agent\"\nmatch = \"main\""),
+            "{toml}"
+        );
+        assert!(
+            toml.contains("type = \"post_agent\"\nmatch = \"reviewer\""),
+            "{toml}"
+        );
+        assert_eq!(read_vibe(&toml).unwrap(), hooks);
+        // Every subagent, or several: `post_agent` alone runs for `main` too.
+        for matcher in [None, Some("a|b")] {
+            let (toml, warnings) = vibe_toml(&[hook("SubagentStop", matcher, "./s.sh")], "project");
+            assert!(toml.is_none() && warnings.len() == 1, "{warnings:?}");
+        }
+    }
+
+    #[test]
+    fn test_vibe_gets_claude_codes_default_timeout() {
+        for (event, timeout) in [
+            ("PreToolUse", Some("timeout = 600")),
+            ("UserPromptSubmit", Some("timeout = 30")),
+            ("SessionEnd", None),
+        ] {
+            let untimed = NormalizedHook {
+                timeout: None,
+                ..hook(event, None, "./a.sh")
+            };
+            let toml = vibe_toml(&[untimed], "project").0.unwrap();
+            match timeout {
+                Some(line) => assert!(toml.contains(line), "{toml}"),
+                None => assert!(!toml.contains("timeout"), "{toml}"),
+            }
+        }
+    }
+
+    #[test]
+    fn test_vibe_shell_matchers_read_back_once() {
+        for matcher in [
+            "bash",
+            "re:bash|process_start",
+            "re:^(bash|process_start)$",
+            "process_start",
+        ] {
+            assert_eq!(claude_matcher(matcher), "Bash", "{matcher}");
+        }
+        assert_eq!(claude_matcher("re:^mcp_.*$"), "re:^mcp_.*$");
+    }
+
+    #[test]
+    fn test_antigravity_project_hooks_leave_the_agents_folder() {
+        let hooks = [hook("Stop", None, "./done.sh")];
+        let (group, _) = antigravity_group(&hooks, "project");
+        let group = group.unwrap();
+        assert_eq!(group["Stop"][0]["command"], "cd .. && ./done.sh");
+        let read = |doc: &Value| read_antigravity_project(doc)[0].command.clone();
+        assert_eq!(read(&json!({ "conforme": group })), "./done.sh");
+        // The user's own runs in `.agents/`, and still does elsewhere.
+        let theirs = json!({ "mine": { "Stop": [{ "type": "command", "command": "./mine.sh" }] } });
+        let command = read(&theirs);
+        assert_eq!(command, "cd \"${CLAUDE_PROJECT_DIR}/.agents\" && ./mine.sh");
+        let (group, _) = antigravity_group(&[hook("Stop", None, &command)], "project");
+        assert_eq!(group.unwrap()["Stop"][0]["command"], "./mine.sh");
+    }
+
+    #[test]
+    fn test_antigravity_warns_about_custom_agent_search_tools() {
+        let (doc, warnings) =
+            antigravity_json(&[hook("PreToolUse", Some("Grep"), "./g.sh")], "project");
+        assert!(doc.is_some());
+        assert!(warnings[0].contains("only a custom agent"), "{warnings:?}");
+    }
+
+    #[test]
+    fn test_if_survives_agents_md() {
+        let text = "## Hook: guard\n<!-- event: PreToolUse -->\n<!-- matcher: Bash -->\n\
+                    <!-- if: Bash(git push *) -->\n\n```sh\n./guard.sh\n```\n";
+        let config = crate::markdown::parse_agents_md(text).unwrap();
+        assert_eq!(
+            config.hooks[0].condition.as_deref(),
+            Some("Bash(git push *)")
+        );
+        let exported = crate::markdown::export_as_agents_md(&config);
+        assert!(
+            exported.contains("<!-- if: Bash(git push *) -->"),
+            "{exported}"
+        );
+        let back = crate::markdown::parse_agents_md(&exported).unwrap();
+        assert_eq!(back.hooks, config.hooks);
     }
 }

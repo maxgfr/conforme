@@ -61,6 +61,25 @@ pub(crate) fn read_skills_from_dir_where(
     skills_dir: &Path,
     loads: impl Fn(&str) -> bool,
 ) -> Result<Vec<NormalizedSkill>> {
+    read_skills_from_dir_as(skills_dir, loads, SkillReader::Common)
+}
+
+/// Whose rules a skill folder is read by.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum SkillReader {
+    /// The frontmatter `name`, else the folder's.
+    Common,
+    /// OpenCode 2: "The file path determines the skill ID. The frontmatter
+    /// `name` is only a display label", and `opencode/autoinvoke` wins over
+    /// `disable-model-invocation` (<https://opencode.ai/docs/skills/>).
+    OpenCode,
+}
+
+fn read_skills_from_dir_as(
+    skills_dir: &Path,
+    loads: impl Fn(&str) -> bool,
+    reader: SkillReader,
+) -> Result<Vec<NormalizedSkill>> {
     let mut skills = Vec::new();
     if !skills_dir.is_dir() {
         return Ok(skills);
@@ -81,6 +100,7 @@ pub(crate) fn read_skills_from_dir_where(
         let (fields, body) = frontmatter::read(&skill_file)?;
         let name = fields
             .get("name")
+            .filter(|_| reader == SkillReader::Common)
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
             .unwrap_or_else(|| {
@@ -101,7 +121,10 @@ pub(crate) fn read_skills_from_dir_where(
             description,
             content: body.trim().to_string(),
             allowed_tools,
-            manual_invocation: read_manual_invocation(&fields, &skill_dir)?,
+            manual_invocation: match opencode_autoinvoke(&fields) {
+                Some(auto) if reader == SkillReader::OpenCode => !auto,
+                _ => read_manual_invocation(&fields, &skill_dir)?,
+            },
             files: read_bundled_files(&skill_dir)?,
         });
     }
@@ -289,7 +312,16 @@ pub(crate) fn read_skills_recursive(
     skills_dir: &Path,
     max_depth: usize,
 ) -> Result<Vec<NormalizedSkill>> {
-    let mut skills = read_skills_from_dir(skills_dir)?;
+    read_skills_recursive_as(skills_dir, max_depth, SkillReader::Common)
+}
+
+/// [`read_skills_recursive`], by the rules of `reader`.
+pub(crate) fn read_skills_recursive_as(
+    skills_dir: &Path,
+    max_depth: usize,
+    reader: SkillReader,
+) -> Result<Vec<NormalizedSkill>> {
+    let mut skills = read_skills_from_dir_as(skills_dir, |_| true, reader)?;
     let mut frontier: Vec<PathBuf> = Vec::new();
     if skills_dir.is_dir() {
         frontier.push(skills_dir.to_path_buf());
@@ -304,7 +336,7 @@ pub(crate) fn read_skills_recursive(
                 .collect();
             children.sort();
             for child in children {
-                for skill in read_skills_from_dir(&child)? {
+                for skill in read_skills_from_dir_as(&child, |_| true, reader)? {
                     if !skills.iter().any(|s| s.name == skill.name) {
                         skills.push(skill);
                     }
@@ -387,6 +419,14 @@ pub(crate) fn yaml_flag(value: &serde_norway::Value) -> Option<bool> {
     }
 }
 
+/// OpenCode 2's `metadata.opencode/autoinvoke`, when it is set.
+fn opencode_autoinvoke(fields: &BTreeMap<String, serde_norway::Value>) -> Option<bool> {
+    fields
+        .get("metadata")
+        .and_then(|v| v.get("opencode/autoinvoke"))
+        .and_then(yaml_flag)
+}
+
 /// Read explicit-only settings from supported skill metadata.
 pub(crate) fn read_manual_invocation(
     fields: &BTreeMap<String, serde_norway::Value>,
@@ -402,13 +442,8 @@ pub(crate) fn read_manual_invocation(
     // OpenCode 2's own key (https://opencode.ai/docs/skills/), which
     // conforme reads but does not write: `disable-model-invocation` has the
     // same effect there.
-    if let Some(value) = fields
-        .get("metadata")
-        .and_then(|v| v.get("opencode/autoinvoke"))
-    {
-        if value.as_bool() == Some(false) || value.as_str() == Some("false") {
-            return Ok(true);
-        }
+    if opencode_autoinvoke(fields) == Some(false) {
+        return Ok(true);
     }
     let policy_path = skill_dir.join("agents/openai.yaml");
     if policy_path.exists() {
@@ -538,9 +573,10 @@ pub(crate) fn read_agent_files(paths: &[PathBuf]) -> Result<Vec<NormalizedAgent>
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
+        // Copilot CLI tries the models of a list in order: the first one is kept.
         let model = fields
             .get("model")
-            .and_then(|v| v.as_str())
+            .and_then(|v| v.as_str().or_else(|| v.as_sequence()?.first()?.as_str()))
             .map(|s| s.to_string());
         let tools = parse_frontmatter_tool_list(fields.get("tools"));
         agents.push(NormalizedAgent {
@@ -559,38 +595,83 @@ pub(crate) fn read_agent_files(paths: &[PathBuf]) -> Result<Vec<NormalizedAgent>
 /// and markdown directories (OpenCode, Kilo Code). A later layer changes the
 /// fields it sets and keeps the others, and the last one that sets `disabled`
 /// (`disable` for Kilo) says whether the agent exists.
-#[derive(Default)]
 pub(crate) struct AgentLayers {
-    /// The config files' entries, merged.
-    entries: serde_json::Value,
-    /// Each directory's agents, with the id the tool gives them.
-    dirs: Vec<Vec<(String, NormalizedAgent)>>,
+    /// The key of an agent's prompt in the tool's config files.
+    prompt_key: &'static str,
+    /// Every layer added so far, merged by agent id, the prompt under `prompt`.
+    merged: serde_json::Value,
+    /// The name conforme gives an agent a markdown file defines: its declared
+    /// `name`, else the file's own.
+    names: BTreeMap<String, String>,
+    /// The `tools` list of the last markdown file that has one.
+    tools: BTreeMap<String, Vec<String>>,
     /// The ids a layer turned off, or on again.
     off: BTreeMap<String, bool>,
 }
 
 impl AgentLayers {
-    /// Add the agents object of a config file.
-    pub(crate) fn add_entries(&mut self, agents: &serde_json::Value) {
-        let Some(entries) = agents.as_object() else {
-            return;
-        };
-        for (id, entry) in entries {
-            let switch = entry.get("disabled").or_else(|| entry.get("disable"));
-            if let Some(off) = switch.and_then(serde_json::Value::as_bool) {
-                self.off.insert(id.clone(), off);
+    /// OpenCode 2's: prompt in `system`, model variant in `model`.
+    pub(crate) fn opencode() -> Self {
+        Self::new("system")
+    }
+
+    /// Kilo Code's: prompt in `prompt`, model variant in `variant`.
+    pub(crate) fn kilo() -> Self {
+        Self::new("prompt")
+    }
+
+    fn new(prompt_key: &'static str) -> Self {
+        Self {
+            prompt_key,
+            merged: serde_json::Value::Null,
+            names: BTreeMap::new(),
+            tools: BTreeMap::new(),
+            off: BTreeMap::new(),
+        }
+    }
+
+    /// Merge what one layer says of an agent, its prompt under `prompt`.
+    fn add(&mut self, id: &str, mut entry: serde_json::Map<String, serde_json::Value>) {
+        let switch = [entry.remove("disabled"), entry.remove("disable")];
+        if let Some(off) = switch.iter().flatten().find_map(|v| v.as_bool()) {
+            self.off.insert(id.to_string(), off);
+        }
+        // OpenCode replaces the whole model, its variant included; Kilo's
+        // `variant` is a field of its own.
+        if self.prompt_key == "system" {
+            let model = crate::mcp::opencode_agent_model(&entry);
+            entry.remove("variant");
+            entry.remove("model");
+            if let Some(model) = model {
+                entry.insert("model".to_string(), model.into());
             }
         }
-        crate::json_settings::merge_deep(&mut self.entries, agents);
+        let layer = serde_json::json!({ id: entry });
+        crate::json_settings::merge_deep(&mut self.merged, &layer);
+    }
+
+    /// Add the agents object of a config file.
+    pub(crate) fn add_entries(&mut self, agents: &serde_json::Value) {
+        for (id, entry) in agents.as_object().into_iter().flatten() {
+            let Some(mut entry) = entry.as_object().cloned() else {
+                continue;
+            };
+            let prompt = entry.remove(self.prompt_key);
+            entry.remove("prompt");
+            if let Some(prompt) = prompt {
+                entry.insert("prompt".to_string(), prompt);
+            }
+            self.add(id, entry);
+        }
     }
 
     /// Add the markdown files of a directory, sub-directories included.
     pub(crate) fn add_dir(&mut self, dir: &Path) -> Result<()> {
-        let mut found = Vec::new();
         for path in agent_files(dir, true)? {
-            let (fields, _) = frontmatter::read(&path)?;
+            let (fields, body) = frontmatter::read(&path)?;
             // Without a `name`, `team/reviewer.md` is the agent `team/reviewer`.
-            let id = match fields.get("name").and_then(|v| v.as_str()) {
+            let declared = fields.get("name").and_then(|v| v.as_str());
+            let id = match declared {
                 Some(name) => name.to_string(),
                 None => path
                     .strip_prefix(dir)
@@ -599,19 +680,25 @@ impl AgentLayers {
                     .to_string_lossy()
                     .replace('\\', "/"),
             };
-            let switch = fields.get("disabled").or_else(|| fields.get("disable"));
-            if let Some(off) = switch.and_then(|v| v.as_bool()) {
-                self.off.insert(id.clone(), off);
+            let name = declared.map_or_else(|| agent_name_from_path(&path), str::to_string);
+            self.names.insert(id.clone(), name);
+            if let Some(tools) = fields.get("tools") {
+                self.tools
+                    .insert(id.clone(), parse_frontmatter_tool_list(Some(tools)));
             }
-            let agents = read_agent_files(std::slice::from_ref(&path))?;
-            found.extend(agents.into_iter().map(|agent| (id.clone(), agent)));
+            let mut entry = serde_json::Map::new();
+            for key in ["description", "model", "variant", "disabled", "disable"] {
+                if let Some(value) = fields.get(key).filter(|v| !v.is_null()) {
+                    if let Ok(value) = serde_json::to_value(value) {
+                        entry.insert(key.to_string(), value);
+                    }
+                }
+            }
+            // The body is the prompt, even an empty one.
+            entry.insert("prompt".to_string(), body.trim().into());
+            self.add(&id, entry);
         }
-        self.dirs.push(found);
         Ok(())
-    }
-
-    fn is_off(&self, id: &str) -> bool {
-        self.off.get(id) == Some(&true)
     }
 
     /// The names of the agents the layers turn off.
@@ -619,23 +706,18 @@ impl AgentLayers {
         self.off.iter().filter(|(_, off)| **off).map(|(id, _)| id)
     }
 
-    /// The agents that are on: the files' (the last directory first), then
-    /// the entries', the first of a name winning. Those `is_builtin` accepts
-    /// tune the tool's own agent and are left out.
-    pub(crate) fn finish(self, is_builtin: fn(&str) -> bool) -> Vec<NormalizedAgent> {
-        let mut entries = self.entries.clone();
-        if let Some(entries) = entries.as_object_mut() {
-            entries.retain(|id, _| !self.is_off(id));
+    /// The agents that are on, the first of a name winning. Those `is_builtin`
+    /// accepts tune the tool's own agent and are left out.
+    pub(crate) fn finish(mut self, is_builtin: fn(&str) -> bool) -> Vec<NormalizedAgent> {
+        if let Some(entries) = self.merged.as_object_mut() {
+            entries.retain(|id, _| self.off.get(id) != Some(&true));
         }
-        let files = self
-            .dirs
-            .iter()
-            .rev()
-            .flatten()
-            .filter(|(id, _)| !self.is_off(id))
-            .map(|(_, agent)| agent.clone());
         let mut agents: Vec<NormalizedAgent> = Vec::new();
-        for agent in files.chain(crate::mcp::parse_opencode_agent_object(&entries)) {
+        for mut agent in crate::mcp::parse_opencode_agent_object(&self.merged) {
+            agent.tools = self.tools.remove(&agent.name).unwrap_or_default();
+            if let Some(name) = self.names.remove(&agent.name) {
+                agent.name = name;
+            }
             if !is_builtin(&agent.name) && !agents.iter().any(|a| a.name == agent.name) {
                 agents.push(agent);
             }
@@ -1037,8 +1119,9 @@ pub(crate) fn is_conforme_codex_agent_file(path: &Path) -> bool {
 }
 
 /// Read Codex custom agents back from `.codex/agents/**/*.toml`. A file
-/// without a non-empty `name` or `developer_instructions`, and a built-in
-/// role name, is skipped.
+/// without a non-empty `name`, `description` ("agent role … must define a
+/// description", `codex-rs/agent-roles/src/loader.rs`) or
+/// `developer_instructions`, and a built-in role name, is skipped.
 pub(crate) fn read_codex_agents(project_root: &Path) -> Result<Vec<NormalizedAgent>> {
     let agents_dir = project_root.join(".codex").join("agents");
     let mut agents = Vec::new();
@@ -1058,12 +1141,13 @@ pub(crate) fn read_codex_agents(project_root: &Path) -> Result<Vec<NormalizedAge
         };
         let name = text("name");
         let instructions = text("developer_instructions");
-        if name.is_empty() || instructions.is_empty() || is_codex_builtin_agent(name) {
+        let description = text("description");
+        if [name, description, instructions].contains(&"") || is_codex_builtin_agent(name) {
             continue;
         }
         agents.push(NormalizedAgent {
             name: name.to_string(),
-            description: text("description").to_string(),
+            description: description.to_string(),
             content: instructions.to_string(),
             ..Default::default()
         });
@@ -1295,8 +1379,8 @@ pub fn generate_kiro_agents(
 
     for agent in agents {
         let filename = format!("{}.md", sanitize_name(&agent.name));
-        // Kiro derives the agent name from the file path — the custom-agent
-        // frontmatter has no `name` field, so we do not emit one.
+        // Kiro derives the agent name from the file path: the frontmatter
+        // `name` is optional, so we do not emit one.
         let mut fields = BTreeMap::new();
         fields.insert(
             "description".to_string(),
@@ -1472,6 +1556,7 @@ const CLAUDE_TOOLS: &[&str] = &[
     "Artifact",
     "AskUserQuestion",
     "Bash",
+    "CodeHost",
     "CronCreate",
     "CronDelete",
     "CronList",
@@ -1484,23 +1569,35 @@ const CLAUDE_TOOLS: &[&str] = &[
     "Glob",
     "Grep",
     "ListAgents",
+    "ListConnectors",
     "ListMcpResourcesTool",
+    "ListPlugins",
+    "ListSkills",
     "LSP",
+    "McpEvents",
     "Monitor",
     "NotebookEdit",
     "PowerShell",
     "PushNotification",
     "Read",
     "ReadMcpResourceTool",
+    "ReadNotifications",
     "RemoteTrigger",
+    "REPL",
     "ReportFindings",
     "ScheduleWakeup",
+    "SearchMcpRegistry",
+    "SearchPlugins",
+    "SearchSkills",
     "SendFeedback",
     "SendMessage",
     "SendUserFile",
     "ShareOnboardingGuide",
     "Skill",
     "SubagentHandback",
+    "SuggestConnectors",
+    "SuggestPluginInstall",
+    "SuggestSkills",
     "Task",
     "TaskCreate",
     "TaskGet",
@@ -1619,13 +1716,67 @@ pub(crate) fn gemini_unselectable_servers(tools: &[String]) -> Vec<&str> {
         .collect()
 }
 
+/// What precedes a name in a Kiro `tools` entry that allows one subagent.
+const KIRO_SUBAGENT: &str = "subagent/";
+
+/// The agents Claude Code's `Agent(a, b)` (formerly `Task(a, b)`) allows.
+fn allowed_subagents(tool: &str) -> Option<Vec<&str>> {
+    let names = ["Agent(", "Task("]
+        .iter()
+        .find_map(|prefix| tool.strip_prefix(prefix))?
+        .strip_suffix(')')?;
+    let names: Vec<&str> = names
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    (!names.is_empty()).then_some(names)
+}
+
+/// Respell what other hosts would misread in the `tools` of a Kiro agent:
+/// - `task` is its task-list tool (aliases `todo`, `todo_list`), which they
+///   would take for their subagent tool;
+/// - `subagent/<name>` allows one subagent, and looks like the tool of an MCP
+///   server: it becomes Claude Code's `Agent(<name>)`.
+pub(crate) fn normalize_kiro_tools(tools: &mut Vec<String>) {
+    let allowed: Vec<String> = tools
+        .iter()
+        .filter_map(|tool| tool.strip_prefix(KIRO_SUBAGENT))
+        // conforme names a nested agent (`team/planner`) by its file.
+        .map(|name| sanitize_name(name.rsplit('/').next().unwrap_or(name)))
+        .collect();
+    tools.retain(|tool| !tool.starts_with(KIRO_SUBAGENT));
+    for tool in tools.iter_mut().filter(|tool| *tool == "task") {
+        *tool = "todo".to_string();
+    }
+    // The plain tag allows every subagent.
+    if !allowed.is_empty() && !tools.iter().any(|tool| tool == "subagent") {
+        tools.push(format!("Agent({})", allowed.join(", ")));
+    }
+}
+
 /// Translate a tool list into Kiro tools and tags, the same way as
 /// [`gemini_tools`]; MCP tools become `@server[/tool]`.
+///
+/// Claude Code's `Agent(a, b)` is `subagent/a`, `subagent/b`: "To limit which
+/// agents an agent can spawn in CLI V3, list `subagent/<name>` entries in its
+/// `tools` instead of `subagent`"
+/// (<https://kiro.dev/docs/custom-agents/subagents/>).
 fn kiro_tools(tools: &[String]) -> Vec<String> {
+    let tools: Vec<String> = tools
+        .iter()
+        .flat_map(|tool| match allowed_subagents(tool) {
+            Some(names) => names
+                .iter()
+                .map(|name| format!("{KIRO_SUBAGENT}{}", sanitize_name(name)))
+                .collect(),
+            None => vec![tool.clone()],
+        })
+        .collect();
     translate_tools(
-        tools,
+        &tools,
         |t| {
-            if KIRO_TOOLS.contains(&t) || t.starts_with('@') {
+            if KIRO_TOOLS.contains(&t) || t.starts_with('@') || t.starts_with(KIRO_SUBAGENT) {
                 return Some(t.to_string());
             }
             let (server, tool) = parse_mcp_tool(t)?;
@@ -1658,6 +1809,10 @@ fn claude_tools(tools: &[String]) -> Vec<String> {
             let (server, tool) = parse_mcp_tool(t)?;
             Some(match tool {
                 Some(tool) => format!("mcp__{server}__{tool}"),
+                // "Without the trailing `__*`, `mcp__reports__v2` matches none
+                // of that server's tools"
+                // (https://code.claude.com/docs/en/sub-agents).
+                None if server.contains("__") => format!("mcp__{server}__*"),
                 None => format!("mcp__{server}"),
             })
         },
@@ -1786,21 +1941,28 @@ pub fn generate_opencode_agents_md(
     project_root: &Path,
     agents: &[NormalizedAgent],
 ) -> Result<Vec<(PathBuf, String)>> {
-    generate_opencode_style_agents(&project_root.join(".opencode").join("agents"), agents)
+    generate_opencode_style_agents(
+        &project_root.join(".opencode").join("agents"),
+        agents,
+        false,
+    )
 }
 
 /// Generate Kilo Code subagent markdown files in `.kilo/agents/<name>.md`,
-/// in OpenCode's format (`description`, `mode: subagent`, `provider/model`).
+/// in OpenCode's format (`description`, `mode: subagent`, `provider/model`),
+/// except that a model variant has its own `variant` key: Kilo's `parseModel`
+/// takes all that follows the `/` as the model id.
 pub fn generate_kilo_agents_md(
     project_root: &Path,
     agents: &[NormalizedAgent],
 ) -> Result<Vec<(PathBuf, String)>> {
-    generate_opencode_style_agents(&project_root.join(".kilo").join("agents"), agents)
+    generate_opencode_style_agents(&project_root.join(".kilo").join("agents"), agents, true)
 }
 
 fn generate_opencode_style_agents(
     agents_dir: &Path,
     agents: &[NormalizedAgent],
+    variant_key: bool,
 ) -> Result<Vec<(PathBuf, String)>> {
     let mut files = Vec::new();
 
@@ -1816,6 +1978,18 @@ fn generate_opencode_style_agents(
             serde_norway::Value::String("subagent".to_string()),
         );
         if let Some(model) = opencode_model(agent.model.as_deref()) {
+            let model = match model.split_once('#') {
+                Some((model, variant)) if variant_key => {
+                    if !variant.is_empty() {
+                        fields.insert(
+                            "variant".to_string(),
+                            serde_norway::Value::String(variant.to_string()),
+                        );
+                    }
+                    model
+                }
+                _ => model,
+            };
             fields.insert(
                 "model".to_string(),
                 serde_norway::Value::String(model.to_string()),
@@ -2365,5 +2539,65 @@ mod tests {
         let stale = stale_skill_folder_files(&folder, &expected).unwrap();
         assert!(!stale.contains(&manifest), "{stale:?}");
         assert!(stale.contains(&folder.join("SKILL.md")));
+    }
+
+    #[test]
+    fn test_kiro_allowed_subagents_translate_both_ways() {
+        let list = |tools: &[&str]| tools.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        let kiro = kiro_tools(&list(&["Read", "Agent(planner, reviewer)"]));
+        assert!(kiro.contains(&"subagent/planner".to_string()), "{kiro:?}");
+        assert!(kiro.contains(&"subagent/reviewer".to_string()), "{kiro:?}");
+        assert!(!kiro.contains(&"subagent".to_string()), "{kiro:?}");
+
+        let mut read = list(&["read", "task", "subagent/team/planner"]);
+        normalize_kiro_tools(&mut read);
+        assert_eq!(read, list(&["read", "todo", "Agent(planner)"]));
+        // The plain tag allows them all.
+        let mut all = list(&["subagent", "subagent/planner"]);
+        normalize_kiro_tools(&mut all);
+        assert_eq!(all, list(&["subagent"]));
+    }
+
+    #[test]
+    fn test_claude_whole_server_with_double_underscore() {
+        assert_eq!(
+            claude_tools(&["@reports__v2".to_string(), "@github".to_string()]),
+            ["mcp__reports__v2__*", "mcp__github"]
+        );
+    }
+
+    #[test]
+    fn test_kilo_writes_a_model_variant_in_its_own_key() {
+        let agent = NormalizedAgent {
+            name: "rev".to_string(),
+            description: "R".to_string(),
+            content: "P".to_string(),
+            model: Some("anthropic/claude-x#high".to_string()),
+            ..Default::default()
+        };
+        let agents = std::slice::from_ref(&agent);
+        let kilo = &generate_kilo_agents_md(Path::new("/p"), agents).unwrap()[0].1;
+        assert!(kilo.contains("model: anthropic/claude-x\n"), "{kilo}");
+        assert!(kilo.contains("variant: high\n"), "{kilo}");
+        let opencode = &generate_opencode_agents_md(Path::new("/p"), agents).unwrap()[0].1;
+        assert!(opencode.contains("anthropic/claude-x#high"), "{opencode}");
+        assert!(!opencode.contains("variant"), "{opencode}");
+    }
+
+    #[test]
+    fn test_codex_agent_without_description_is_not_loaded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join(".codex/agents");
+        std::fs::create_dir_all(&dir).unwrap();
+        let bare = "name = \"a\"\ndeveloper_instructions = \"Do.\"\n";
+        std::fs::write(dir.join("a.toml"), bare).unwrap();
+        std::fs::write(
+            dir.join("b.toml"),
+            "name = \"b\"\ndescription = \"B\"\ndeveloper_instructions = \"Do.\"\n",
+        )
+        .unwrap();
+        let agents = read_codex_agents(tmp.path()).unwrap();
+        assert_eq!(agents.len(), 1, "{agents:?}");
+        assert_eq!(agents[0].name, "b");
     }
 }

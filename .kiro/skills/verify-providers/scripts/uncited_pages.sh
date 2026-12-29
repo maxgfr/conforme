@@ -36,7 +36,7 @@ while read -r site url prefix; do
 done <<'SITES'
 claude https://code.claude.com/docs/llms.txt
 grok https://docs.grok.com/llms.txt https://docs.grok.com/build/
-codex https://developers.openai.com/codex/llms.txt
+codex https://learn.chatgpt.com/docs/llms.txt
 opencode https://opencode.ai/sitemap.xml
 kilo https://kilo.ai/docs/llms.txt
 gemini https://geminicli.com/llms.txt

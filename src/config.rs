@@ -147,7 +147,12 @@ pub struct NormalizedHook {
     /// The tools a tool event applies to (a regular expression of tool
     /// names); `None` for all, or for an event without tools.
     pub matcher: Option<String>,
-    /// The shell command, `${PLUGIN_ROOT}` standing for the bundle's folder.
+    /// Claude Code's `if`, a permission rule narrowing the matcher
+    /// (`Bash(git *)`). No other tool has it, so none gets such a hook: it
+    /// would run on every call of the tool.
+    pub condition: Option<String>,
+    /// The shell command, `${PLUGIN_ROOT}` standing for the bundle's folder
+    /// and `${CLAUDE_PROJECT_DIR}` for the project's.
     pub command: String,
     /// Seconds.
     pub timeout: Option<u64>,

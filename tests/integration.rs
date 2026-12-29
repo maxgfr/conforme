@@ -4685,9 +4685,10 @@ fn test_sync_warns_about_an_agent_named_like_a_copilot_built_in() {
 
 #[test]
 fn test_migrate_keeps_nested_files_the_source_does_not_read() {
-    // Kiro loads only the top level of `.kiro/steering/` and `.kiro/agents/`,
-    // and a skills folder without a SKILL.md is not a skill: migrate never
-    // read them, so it must not delete them.
+    // Kiro loads only the top level of `.kiro/steering/`, does not load an
+    // agent file kept in a skill folder, and a skills folder without a
+    // SKILL.md is not a skill: migrate never read them, so it must not delete
+    // them. An agent in a sub-directory is loaded, so it moves.
     let dir = TempDir::new().unwrap();
     let root = dir.path();
     fs::create_dir_all(root.join(".kiro/steering/archive")).unwrap();
@@ -4701,6 +4702,10 @@ fn test_migrate_keeps_nested_files_the_source_does_not_read() {
     fs::create_dir_all(root.join(".kiro/agents/drafts")).unwrap();
     let nested_agent = root.join(".kiro/agents/drafts/wip.md");
     fs::write(&nested_agent, "---\nname: wip\n---\n\nDraft.\n").unwrap();
+    fs::create_dir_all(root.join(".kiro/agents/kit")).unwrap();
+    fs::write(root.join(".kiro/agents/kit/SKILL.md"), "Not an agent.\n").unwrap();
+    let in_skill = root.join(".kiro/agents/kit/helper.md");
+    fs::write(&in_skill, "Part of the skill.\n").unwrap();
     fs::create_dir_all(root.join(".kiro/skills/notes")).unwrap();
     let skill_notes = root.join(".kiro/skills/notes/README.md");
     fs::write(&skill_notes, "Not a skill.\n").unwrap();
@@ -4713,10 +4718,15 @@ fn test_migrate_keeps_nested_files_the_source_does_not_read() {
         fs::read_to_string(&nested_rule).unwrap(),
         "Old steering notes, never loaded.\n"
     );
+    assert!(!nested_agent.exists());
+    let moved = fs::read_to_string(root.join(".cursor/agents/wip.md")).unwrap();
+    assert!(moved.contains("Draft."), "{moved}");
     assert_eq!(
-        fs::read_to_string(&nested_agent).unwrap(),
-        "---\nname: wip\n---\n\nDraft.\n"
+        fs::read_to_string(&in_skill).unwrap(),
+        "Part of the skill.\n"
     );
+    assert!(root.join(".kiro/agents/kit/SKILL.md").is_file());
+    assert!(!root.join(".cursor/agents/helper.md").exists());
     assert_eq!(fs::read_to_string(&skill_notes).unwrap(), "Not a skill.\n");
 }
 
@@ -6267,7 +6277,10 @@ fn test_claude_bundle_reaches_bundle_tools_and_flat_tools() {
     // Its hook is translated: Vibe's event and tool name, the plugin root.
     let hooks = fs::read_to_string(vibe.join("ai.mistral.vibe/hooks.toml")).unwrap();
     assert!(hooks.contains("type = \"pre_tool\""), "{hooks}");
-    assert!(hooks.contains("match = \"bash\""), "{hooks}");
+    assert!(
+        hooks.contains("match = \"re:^(bash|process_start)$\""),
+        "{hooks}"
+    );
     assert!(
         hooks.contains("command = \"${PLUGIN_ROOT}/guard.sh\""),
         "{hooks}"
@@ -6870,12 +6883,20 @@ fn test_project_hooks_reach_each_tool() {
         vibe.contains("name = \"conforme-pre-tool-use-1\""),
         "{vibe}"
     );
-    assert!(vibe.contains("match = \"bash\""), "{vibe}");
+    assert!(
+        vibe.contains("match = \"re:^(bash|process_start)$\""),
+        "{vibe}"
+    );
     let agy: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(root.join(".agents/hooks.json")).unwrap())
             .unwrap();
     assert_eq!(agy["mine"]["Stop"][0]["command"], "echo mine");
     assert_eq!(agy["conforme"]["PreToolUse"][0]["matcher"], "run_command");
+    // Antigravity runs a project hook in `.agents/`, not at the root.
+    assert_eq!(
+        agy["conforme"]["PreToolUse"][0]["hooks"][0]["command"],
+        "cd .. && ./scripts/guard.sh"
+    );
     assert!(!root.join(".github/copilot/settings.json").exists());
 
     conforme()

@@ -262,7 +262,7 @@ pub fn print_help_ai() {
          .agents/plugins/<plugin>/plugin.json, Codex .codex/plugins/<plugin>/ listed in \
          .agents/plugins/marketplace.json and enabled in .codex/config.toml (both merged); \
          conforme's carry a .conforme-plugin marker. A bundle's hooks are translated: Claude \
-         hooks/hooks.json, Vibe ai.mistral.vibe/hooks.toml (pre_tool, post_tool, post_agent, session_start, \
+         hooks/hooks.json, Vibe ai.mistral.vibe/hooks.toml (pre_tool, post_tool, pre_agent, post_agent, session_start, \
          session_end), \
          Antigravity hooks.json (PreToolUse, PostToolUse, SessionStart, Stop), Codex \
          hooks/hooks.json (Codex's events) declared by the manifest's com.openai extension. \
@@ -282,11 +282,11 @@ pub fn print_help_ai() {
          `[plugins.\"<id>\"]` in .codex/config.toml; other tools are warned about."
     );
     println!(
-        "  Project hooks (`## Hook:` with event/matcher/timeout, or the source's own), only with \
+        "  Project hooks (`## Hook:` with event/matcher/if/timeout, or the source's own), only with \
          `hooks = true`: .claude/settings.json `hooks`, .github/copilot/settings.json `hooks` \
          (flat entries), .codex/hooks.json, .agents/hooks.json (`conforme` group), \
-         .vibe/hooks.toml (`conforme-…`); a hook on an event a tool lacks is left out with a \
-         warning."
+         .vibe/hooks.toml (`conforme-…`); a hook on an event a tool lacks, or \
+         with Claude Code's `if` anywhere else, is left out with a warning."
     );
     println!();
     println!(

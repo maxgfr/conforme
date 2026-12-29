@@ -1809,15 +1809,40 @@ pub fn parse_opencode_agent_object(
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string(),
-            model: entry
-                .get("model")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string()),
+            model: opencode_agent_model(entry),
             ..Default::default()
         });
     }
 
     result
+}
+
+/// The model of an OpenCode or Kilo agent entry as `provider/model#variant`,
+/// from the string, OpenCode's "expanded form" (`{ "providerID", "model",
+/// "variant" }`, <https://opencode.ai/docs/agents/>) or a `variant` key beside
+/// it (Kilo, OpenCode 1).
+pub(crate) fn opencode_agent_model(
+    entry: &serde_json::Map<String, serde_json::Value>,
+) -> Option<String> {
+    let model = entry.get("model")?;
+    let text = |value: Option<&serde_json::Value>| {
+        value
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let id = match model.as_str() {
+        Some(id) => id.to_string(),
+        None => format!(
+            "{}/{}",
+            text(model.get("providerID"))?,
+            text(model.get("model"))?
+        ),
+    };
+    match text(model.get("variant")).or_else(|| text(entry.get("variant"))) {
+        Some(variant) if !id.contains('#') => Some(format!("{id}#{variant}")),
+        _ => Some(id),
+    }
 }
 
 /// Parse an MCP config file into normalized servers. Handles every key conforme
@@ -3361,6 +3386,26 @@ auth = { type = "static", api_key_env = "TOKEN", api_key_header = "Authorization
         for entry in obj.values() {
             assert!(entry.get("type").is_none());
             assert!(entry.get("url").is_none());
+        }
+    }
+
+    #[test]
+    fn test_opencode_agent_model_forms() {
+        let model = |entry: serde_json::Value| opencode_agent_model(entry.as_object().unwrap());
+        for (entry, expected) in [
+            (serde_json::json!({ "model": "a/b" }), Some("a/b")),
+            (
+                serde_json::json!({ "model": { "providerID": "a", "model": "b", "variant": "high" } }),
+                Some("a/b#high"),
+            ),
+            (
+                serde_json::json!({ "model": "a/b", "variant": "low" }),
+                Some("a/b#low"),
+            ),
+            (serde_json::json!({ "model": { "model": "b" } }), None),
+            (serde_json::json!({ "variant": "low" }), None),
+        ] {
+            assert_eq!(model(entry.clone()).as_deref(), expected, "{entry}");
         }
     }
 }

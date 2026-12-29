@@ -179,13 +179,10 @@ pub(crate) fn read_agents_in(agents_dir: &Path) -> Result<Vec<NormalizedAgent>> 
 /// ignored. It's named after the file, and its description reads `Agent from
 /// my-plugin plugin`"; `permissionMode` is ignored there
 /// (https://code.claude.com/docs/en/plugins/components.md).
-pub(crate) fn read_plugin_agents_in(
-    agents_dir: &Path,
-    plugin: &str,
-) -> Result<Vec<NormalizedAgent>> {
+pub(crate) fn read_plugin_agents(paths: &[PathBuf], plugin: &str) -> Result<Vec<NormalizedAgent>> {
     let mut agents = Vec::new();
-    for path in crate::adapters::collect_rule_files(agents_dir, "md")? {
-        let content = crate::config::read_text(&path)?;
+    for path in paths {
+        let content = crate::config::read_text(path)?;
         let stem = path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())

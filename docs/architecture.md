@@ -29,10 +29,13 @@ src/
                        group; Claude takes claude_json, Codex codex_json (CODEX_EVENTS) and
                        codex_plugin_json for its bundles (`${PLUGIN_ROOT}`), Copilot copilot_json /
                        read_copilot (flat entries, COPILOT_EVENTS); sync gates them on `hooks = true`): read_claude /
-                       claude_json, vibe_toml / read_vibe (pre_tool, post_tool, post_agent, session_start, session_end,
+                       claude_json, vibe_toml / read_vibe (pre_tool, post_tool, pre_agent, post_agent, session_start, session_end,
                        a session hook with a matcher left out (SESSION_EVENTS); tool names through
                        skills::vibe_tool), antigravity_json / read_antigravity (a `conforme` group; ANTIGRAVITY_TOOLS,
-                       the names `agy plugin validate` gives); matchers split on `|` and `,` (matcher_names);
+                       the names `agy plugin validate` gives; a project hook starts in `.agents/`, so antigravity_group
+                       writes `cd .. && `, read_antigravity_project takes it off); matchers split on `|` and `,` (matcher_names; piped_matcher for Codex and Copilot);
+                       a hook with Claude Code's `if` stays out of the others (condition_warning);
+                       `${CLAUDE_PROJECT_DIR}` ⇄ the git root (git_root / claude_project_dir);
                        `${CLAUDE_PLUGIN_ROOT}` ⇄ `${PLUGIN_ROOT}`, and `./` in an Antigravity bundle (plugin_relative /
                        plugin_rooted); what a format lacks is left out and warned, and payload_warning names the
                        protocol a script must handle
@@ -43,7 +46,8 @@ src/
                        PluginShape holds (CLAUDE_PLUGINS, VIBE_PLUGINS, ANTIGRAVITY_PLUGINS, CODEX_PLUGINS: dir,
                        BundleFormat; holds_rules, holds_agents — Codex bundles hold neither, but
                        hold hooks: hooks/hooks.json declared by the manifest's `com.openai`
-                       extension, codex_hook_declarations reads every form Codex loads)
+                       extension, codex_hook_declarations reads every form Codex loads; manifest_read picks the manifest,
+                       declared_paths / read_declared_skills read the components a manifest places elsewhere)
                        and flattens only the rest (rules of a Claude or Vibe bundle; a Claude plugin named like
                        a skill is left out, warned); generate_plugins / read_plugins write and read bundles
                        (manifest per format, components, loose text files, the PLUGIN_MARKER `.conforme-plugin`;
@@ -239,7 +243,8 @@ src/
                        skill (Gemini's skill loader reads only `name` and `description`)
     zed.rs          — Zed AI: generates .rules; detects .zed/ too, reads/protects first matching instruction file (AGENTS.md convention if selected)
     kiro.rs         — Kiro (AWS): .kiro/steering/*.md (inclusion/fileMatchPattern); skills read from the
-                       shared .agents/skills/ only when .kiro/skills/ has none (a source_files() entry then)
+                       shared .agents/skills/ only when .kiro/skills/ has none (a source_files() entry then); agents read
+                       recursively, a skill folder's files apart; `subagent/<name>` ⇄ `Agent(<name>)`
     deepseek.rs     — DeepSeek Harness (dsh): reads AGENTS.md natively; skills at .dsh/skills/<name>/SKILL.md
     vibe.rs         — Mistral Vibe: reads AGENTS.md natively; .vibe/skills/, .vibe/agents/<name>.toml subagents
                        (other agent files are the user's modes; built-in agent names never written), MCP merged

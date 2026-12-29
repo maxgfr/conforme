@@ -109,12 +109,12 @@ one `servers` entry except `enabled`"), beside the manager row in the same
 composition. It is user- and profile-level too, so conforme still writes
 nothing for it.
 
-v0.3.0-rc.1 (2026-12-12) can "import MCP servers from Codex and Claude Code"
-(https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.1),
-but only from user-level files: "The scan reads the user-level `config.toml` of
-Codex and the `.claude.json` of Claude Code", and a repository's `.mcp.json` and
-`.codex/config.toml` are left out ("The import has no project to take them
-from", https://github.com/deepseek-ai/deepseek-harness/blob/master/.agents/notes/archived/feature/2026-11-28-connectors-mcp-server-import.md).
+Its Connectors view can import MCP servers from five user-level files, those of
+Codex, Claude Code, Kimi Code, ZCode and Antigravity (the last three since
+v0.4.0, https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1).
+"The import reads the five files and nothing else: not a repository's
+`.mcp.json`, `.codex/config.toml`, …, or `.agents/mcp_config.json`"
+(https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/experimental/client-ui-connectors/README.md).
 The servers conforme syncs into those repository files do not reach it, and
 MCP stays not project-scoped.
 

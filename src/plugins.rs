@@ -36,7 +36,7 @@ const ANTIGRAVITY_SCHEMA: &str = "https://antigravity.google/schemas/v1/plugin.j
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BundleFormat {
     /// Claude Code: `.claude-plugin/plugin.json`, `skills/`, `commands/`,
-    /// `agents/*.md`, `.mcp.json` (https://code.claude.com/docs/en/plugins-reference).
+    /// `agents/*.md`, `.mcp.json` (https://code.claude.com/docs/en/plugins/manifest-reference).
     Claude,
     /// Mistral Vibe: Agent Plugins 1.0 `plugin.json` (strict), `skills/`,
     /// `mcp.json`, `ai.mistral.vibe/agents/*.toml`.
@@ -93,6 +93,9 @@ pub const CODEX_PLUGINS: PluginShape = PluginShape {
     format: BundleFormat::Codex,
 };
 
+/// The manifest of a Codex plugin older than Agent Plugins.
+const CODEX_LEGACY_MANIFEST: &str = ".codex-plugin/plugin.json";
+
 /// Every manifest location a bundle folder may use, any tool.
 const MANIFESTS: &[&str] = &[
     ".claude-plugin/plugin.json",
@@ -133,6 +136,30 @@ impl PluginShape {
         }
     }
 
+    /// The manifest the tool reads in `bundle`: the first there of
+    /// [`Self::manifests_read`], except that Codex passes over a root
+    /// `plugin.json` without an Agent Plugins `$schema` when a
+    /// `.codex-plugin/plugin.json` is there (`find_plugin_manifest_path`,
+    /// `codex-rs/utils/plugins/src/plugin_namespace.rs`).
+    fn manifest_read(&self, bundle: &Path) -> Option<&'static str> {
+        let legacy = CODEX_LEGACY_MANIFEST;
+        if self.format == BundleFormat::Codex && bundle.join(legacy).is_file() {
+            let is_agent_plugin = crate::config::read_text(&bundle.join("plugin.json"))
+                .ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                .is_some_and(|manifest| portable_release(&manifest).is_some());
+            return Some(if is_agent_plugin {
+                "plugin.json"
+            } else {
+                legacy
+            });
+        }
+        self.manifests_read()
+            .iter()
+            .copied()
+            .find(|m| join_rel(bundle, m).is_file())
+    }
+
     /// The manifests the tool reads, first match wins.
     fn manifests_read(&self) -> &'static [&'static str] {
         match self.format {
@@ -140,7 +167,7 @@ impl PluginShape {
             BundleFormat::Vibe => &["plugin.json"],
             // "Existing `.codex-plugin/plugin.json` files remain supported as
             // a compatibility fallback."
-            BundleFormat::Codex => &["plugin.json", ".codex-plugin/plugin.json"],
+            BundleFormat::Codex => &["plugin.json", CODEX_LEGACY_MANIFEST],
             BundleFormat::Antigravity => &[
                 ".antigravity-plugin/plugin.json",
                 ".gemini-plugin/plugin.json",
@@ -552,6 +579,33 @@ fn read_bundle_mcp_servers(
         .collect()
 }
 
+/// The longest description a Vibe plugin subagent may have: one over it is
+/// not loaded (`description: str = Field(min_length=1, max_length=300)`,
+/// `vibe/core/plugins/_native.py`; https://docs.mistral.ai/vibe/code/cli/plugins).
+/// A project subagent has no limit.
+const VIBE_PLUGIN_AGENT_DESCRIPTION: usize = 300;
+
+fn is_too_long_for_vibe(agent: &crate::config::NormalizedAgent) -> bool {
+    agent.description.chars().count() > VIBE_PLUGIN_AGENT_DESCRIPTION
+}
+
+/// The plugin's subagents, each description cut to what Vibe loads.
+fn vibe_plugin_agents(plugin: &NormalizedPlugin) -> Vec<crate::config::NormalizedAgent> {
+    let mut agents = plugin.agents.clone();
+    for agent in agents
+        .iter_mut()
+        .filter(|agent| is_too_long_for_vibe(agent))
+    {
+        let kept: String = agent
+            .description
+            .chars()
+            .take(VIBE_PLUGIN_AGENT_DESCRIPTION - 1)
+            .collect();
+        agent.description = format!("{}…", kept.trim_end());
+    }
+    agents
+}
+
 /// The bundle files of `plugins` for a tool of `shape`: per plugin, its
 /// folder holding conforme's marker, the manifest, its components in the
 /// tool's layout and its loose files. A folder written by hand is left
@@ -617,7 +671,7 @@ pub fn generate_plugins(
                 // A plugin subagent also declares its schema version.
                 for (path, content) in crate::skills::generate_vibe_agents_in(
                     &join_rel(&bundle, "ai.mistral.vibe/agents"),
-                    &plugin.agents,
+                    &vibe_plugin_agents(plugin),
                 )? {
                     files.push((path, format!("schema_version = 1\n{content}")));
                 }
@@ -750,6 +804,37 @@ pub fn bundle_warnings(
             ));
         }
     }
+    let strict_commands = match shape.format {
+        BundleFormat::Vibe => Some("Vibe"),
+        BundleFormat::Codex => Some("Codex"),
+        BundleFormat::Claude | BundleFormat::Antigravity => None,
+    };
+    for plugin in &config.plugins {
+        if shape.format == BundleFormat::Vibe {
+            for agent in plugin.agents.iter().filter(|a| is_too_long_for_vibe(a)) {
+                warnings.push(format!(
+                    "plugin {}: the description of agent {} is cut to \
+                     {VIBE_PLUGIN_AGENT_DESCRIPTION} characters, the most Vibe accepts in a plugin",
+                    plugin.name, agent.name
+                ));
+            }
+        }
+        // "stdio command must be a bare executable or start with './'".
+        let Some(tool) = strict_commands else {
+            continue;
+        };
+        for server in bundle_mcp_servers(&plugin.mcp_servers, shape.format) {
+            if let McpTransport::Stdio { command, .. } = &server.transport {
+                if command.contains(['/', '\\']) && !command.starts_with("./") {
+                    warnings.push(format!(
+                        "plugin {}: {tool} does not load MCP server {}: a plugin's command is a \
+                         bare executable or a path inside the plugin, not {command}",
+                        plugin.name, server.name
+                    ));
+                }
+            }
+        }
+    }
     for plugin in config.plugins.iter().filter(|p| !p.hooks.is_empty()) {
         match shape.format {
             BundleFormat::Vibe => {
@@ -799,6 +884,89 @@ fn codex_declared_path(bundle: &Path, declared: &str) -> Option<PathBuf> {
     inside.then(|| join_rel(bundle, rel))
 }
 
+/// The values a manifest gives `key`: one, or an array of them.
+fn declared<'a>(manifest: &'a serde_json::Value, key: &str) -> Vec<&'a serde_json::Value> {
+    match manifest.get(key) {
+        Some(serde_json::Value::Array(values)) => values.iter().collect(),
+        Some(serde_json::Value::Null) | None => Vec::new(),
+        Some(value) => vec![value],
+    }
+}
+
+/// The paths among them, under `bundle`; one that leaves it is passed over.
+fn declared_paths(bundle: &Path, manifest: &serde_json::Value, key: &str) -> Vec<PathBuf> {
+    declared(manifest, key)
+        .into_iter()
+        .filter_map(serde_json::Value::as_str)
+        .filter_map(|path| declared_path(bundle, path))
+        .collect()
+}
+
+/// A path a Claude Code or Antigravity manifest declares, with or without its
+/// `./`; `.` is the bundle itself.
+fn declared_path(bundle: &Path, path: &str) -> Option<PathBuf> {
+    let rel = path
+        .strip_prefix("./")
+        .unwrap_or(path)
+        .trim_end_matches('/');
+    let rel = if rel == "." { "" } else { rel };
+    let outside = rel.starts_with('/')
+        || rel.contains("://")
+        || rel.split(['/', '\\']).any(|part| part == "..");
+    (!outside).then(|| {
+        rel.split('/')
+            .filter(|part| !part.is_empty())
+            .fold(bundle.to_path_buf(), |dir, part| dir.join(part))
+    })
+}
+
+/// Add to `skills` those of the directories the manifest's `skills` lists,
+/// "in addition to the default `skills/` folder": each holds skill folders,
+/// or is one (https://code.claude.com/docs/en/plugins/manifest-reference,
+/// https://antigravity.google/docs/build-plugins/).
+fn read_declared_skills(
+    dirs: &[PathBuf],
+    bundle: &Path,
+    skills: &mut Vec<crate::config::NormalizedSkill>,
+) -> Result<()> {
+    for dir in dirs.iter().filter(|dir| dir.is_dir()) {
+        let found = match dir.parent() {
+            Some(parent) if dir != bundle && dir.join("SKILL.md").is_file() => {
+                crate::skills::read_skills_from_dir_where(parent, |name| {
+                    dir.file_name().is_some_and(|own| own == name)
+                })?
+            }
+            _ => crate::skills::read_skills_from_dir(dir)?,
+        };
+        for skill in found {
+            if !skills.iter().any(|s| s.name == skill.name) {
+                skills.push(skill);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Append the event groups of one `hooks` object to `events`, so that hooks
+/// declared in several places are read as one.
+fn merge_hook_events(
+    events: &mut serde_json::Map<String, serde_json::Value>,
+    hooks: &serde_json::Value,
+) {
+    for (event, groups) in hooks.as_object().into_iter().flatten() {
+        let Some(groups) = groups.as_array() else {
+            continue;
+        };
+        if let Some(all) = events
+            .entry(event.clone())
+            .or_insert_with(|| serde_json::json!([]))
+            .as_array_mut()
+        {
+            all.extend(groups.iter().cloned());
+        }
+    }
+}
+
 /// The hooks a Codex bundle declares, the way `load_plugin_hooks`
 /// (`codex-rs/core-plugins/src/loader.rs`, rust-v0.177.4) finds them: the
 /// hook files it names and its inline hooks objects. A root `plugin.json`
@@ -813,7 +981,7 @@ fn codex_hook_declarations(bundle: &Path) -> (Vec<PathBuf>, Vec<serde_json::Valu
             .ok()
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
     };
-    let (declared, legacy) = if bundle.join("plugin.json").is_file() {
+    let (declared, legacy) = if CODEX_PLUGINS.manifest_read(bundle) == Some("plugin.json") {
         let declared = manifest("plugin.json").and_then(|m| {
             m.get("extensions")
                 .and_then(|e| e.get(CODEX_EXTENSION))
@@ -822,7 +990,7 @@ fn codex_hook_declarations(bundle: &Path) -> (Vec<PathBuf>, Vec<serde_json::Valu
         });
         (declared, false)
     } else {
-        let declared = manifest(".codex-plugin/plugin.json").and_then(|m| m.get("hooks").cloned());
+        let declared = manifest(CODEX_LEGACY_MANIFEST).and_then(|m| m.get("hooks").cloned());
         (declared, true)
     };
     let mut files = Vec::new();
@@ -873,6 +1041,7 @@ fn overlay_disabled_servers(bundle: &Path) -> HashSet<String> {
 /// Antigravity bundle, if it declares one ([`portable_release`]).
 fn read_bundle_hooks(
     bundle: &Path,
+    manifest: &serde_json::Value,
     format: BundleFormat,
     portable: Option<&str>,
 ) -> Vec<crate::config::NormalizedHook> {
@@ -882,10 +1051,26 @@ fn read_bundle_hooks(
             .and_then(|text| crate::json_settings::parse_jsonc(&text).ok())
     };
     match format {
-        BundleFormat::Claude => json("hooks/hooks.json")
-            .and_then(|doc| doc.get("hooks").cloned())
-            .map(|hooks| crate::hooks::read_claude(&hooks))
-            .unwrap_or_default(),
+        // `hooks/hooks.json`, "loaded together with" the manifest's `hooks`: a
+        // file with the same `hooks` wrapper, or the event map itself.
+        BundleFormat::Claude => {
+            let mut events = serde_json::Map::new();
+            let files = std::iter::once(join_rel(bundle, "hooks/hooks.json"))
+                .chain(declared_paths(bundle, manifest, "hooks"))
+                .collect::<std::collections::BTreeSet<_>>();
+            for path in files {
+                let doc = crate::config::read_text(&path)
+                    .ok()
+                    .and_then(|text| crate::json_settings::parse_jsonc(&text).ok());
+                if let Some(hooks) = doc.as_ref().and_then(|doc| doc.get("hooks")) {
+                    merge_hook_events(&mut events, hooks);
+                }
+            }
+            for hooks in declared(manifest, "hooks") {
+                merge_hook_events(&mut events, hooks);
+            }
+            crate::hooks::read_claude(&serde_json::Value::Object(events))
+        }
         BundleFormat::Vibe => {
             crate::config::read_text(&join_rel(bundle, "ai.mistral.vibe/hooks.toml"))
                 .ok()
@@ -920,20 +1105,8 @@ fn read_bundle_hooks(
                 })
                 .chain(inline);
             for doc in documents {
-                let Some(hooks) = doc.get("hooks").and_then(serde_json::Value::as_object) else {
-                    continue;
-                };
-                for (event, groups) in hooks {
-                    let Some(groups) = groups.as_array() else {
-                        continue;
-                    };
-                    if let Some(all) = events
-                        .entry(event.clone())
-                        .or_insert_with(|| serde_json::json!([]))
-                        .as_array_mut()
-                    {
-                        all.extend(groups.iter().cloned());
-                    }
+                if let Some(hooks) = doc.get("hooks") {
+                    merge_hook_events(&mut events, hooks);
                 }
             }
             crate::hooks::read_claude(&serde_json::Value::Object(events))
@@ -972,16 +1145,17 @@ pub fn read_plugins(
     folders.sort();
     let mut plugins = Vec::new();
     for bundle in folders {
-        let Some(manifest_path) = shape
-            .manifests_read()
-            .iter()
-            .map(|m| join_rel(&bundle, m))
-            .find(|p| p.is_file())
-        else {
+        let Some(manifest_rel) = shape.manifest_read(&bundle) else {
             continue;
         };
-        let Ok(manifest) = crate::config::read_text(&manifest_path)
-            .and_then(|text| Ok(serde_json::from_str::<serde_json::Value>(&text)?))
+        // Antigravity accepts comments and trailing commas there (1.6.3).
+        let Ok(manifest) =
+            crate::config::read_text(&join_rel(&bundle, manifest_rel)).and_then(|text| match shape
+                .format
+            {
+                BundleFormat::Antigravity => crate::json_settings::parse_jsonc(&text),
+                _ => Ok(serde_json::from_str::<serde_json::Value>(&text)?),
+            })
         else {
             continue;
         };
@@ -1044,17 +1218,44 @@ pub fn read_plugins(
         let portable = (shape.format == BundleFormat::Antigravity)
             .then(|| portable_release(&manifest))
             .flatten();
+        // Files and folders of the bundle the manifest makes components.
+        let mut declared_components: Vec<PathBuf> = Vec::new();
+        if shape.format == BundleFormat::Claude
+            || (shape.format == BundleFormat::Antigravity && portable.is_none())
+        {
+            let dirs = declared_paths(&bundle, &manifest, "skills");
+            read_declared_skills(&dirs, &bundle, &mut plugin.skills)?;
+            declared_components.extend(dirs);
+        }
         let mcp_file = match shape.format {
             BundleFormat::Claude => {
-                let commands = crate::adapters::claude::read_commands_in(
-                    &bundle.join("commands"),
-                    &plugin.skills,
-                )?;
-                plugin.skills.extend(commands);
-                plugin.agents = crate::adapters::claude::read_plugin_agents_in(
-                    &bundle.join("agents"),
-                    &plugin.name,
-                )?;
+                // `commands` and `agents` replace the default folders.
+                let commands = if manifest.get("commands").is_some() {
+                    declared_paths(&bundle, &manifest, "commands")
+                } else {
+                    vec![bundle.join("commands")]
+                };
+                for path in &commands {
+                    let is_file = path.is_file();
+                    let dir = path.parent().filter(|_| is_file).unwrap_or(path);
+                    let mut found = crate::adapters::claude::read_commands_in(dir, &plugin.skills)?;
+                    if is_file {
+                        found.retain(|c| path.file_stem().is_some_and(|s| *s == *c.name));
+                    }
+                    plugin.skills.extend(found);
+                }
+                declared_components.extend(commands);
+                let agents = if manifest.get("agents").is_some() {
+                    declared_paths(&bundle, &manifest, "agents")
+                        .into_iter()
+                        .filter(|path| path.is_file())
+                        .collect()
+                } else {
+                    crate::adapters::collect_rule_files(&bundle.join("agents"), "md")?
+                };
+                plugin.agents = crate::adapters::claude::read_plugin_agents(&agents, &plugin.name)?;
+                declared_components.extend(agents);
+                declared_components.extend(declared_paths(&bundle, &manifest, "hooks"));
                 Some((bundle.join(".mcp.json"), &crate::mcp::CLAUDE_SHAPE))
             }
             BundleFormat::Vibe => {
@@ -1066,6 +1267,14 @@ pub fn read_plugins(
                     )?;
                 }
                 Some((bundle.join("mcp.json"), &crate::mcp::AGENT_PLUGINS_SHAPE))
+            }
+            // A legacy plugin has Claude Code's file, unless its manifest
+            // declares `mcpServers` (`plugin_mcp_config_paths`,
+            // `codex-rs/core-plugins/src/loader.rs`).
+            BundleFormat::Codex if manifest_rel == CODEX_LEGACY_MANIFEST => {
+                let file = bundle.join(".mcp.json");
+                let is_default = manifest.get("mcpServers").is_none();
+                is_default.then_some((file, &crate::mcp::CLAUDE_SHAPE))
             }
             BundleFormat::Codex => {
                 Some((bundle.join("mcp.json"), &crate::mcp::AGENT_PLUGINS_SHAPE))
@@ -1095,22 +1304,47 @@ pub fn read_plugins(
                 }
             }
         };
+        let mut servers = Vec::new();
         if let Some((path, server_shape)) = mcp_file.filter(|(path, _)| path.is_file()) {
-            plugin.mcp_servers = read_bundle_mcp_servers(
-                server_shape.read_file(&crate::config::read_text(&path)?)?,
-                shape.format,
-            );
+            servers = server_shape.read_file(&crate::config::read_text(&path)?)?;
+            declared_components.push(path);
         }
+        // The manifest's own `mcpServers`: files, or servers by name; "a server
+        // name declared later replaces an earlier one".
+        if shape.format == BundleFormat::Claude || manifest_rel == CODEX_LEGACY_MANIFEST {
+            for value in declared(&manifest, "mcpServers") {
+                let path = value.as_str().and_then(|path| declared_path(&bundle, path));
+                let found = match path {
+                    Some(path)
+                        if path.is_file() && path.extension().is_some_and(|e| e == "json") =>
+                    {
+                        let text = crate::config::read_text(&path)?;
+                        declared_components.push(path);
+                        crate::mcp::CLAUDE_SHAPE.read_file(&text)?
+                    }
+                    Some(_) => continue,
+                    None => crate::mcp::CLAUDE_SHAPE.read(value),
+                };
+                servers.retain(|s: &NormalizedMcpServer| !found.iter().any(|f| f.name == s.name));
+                servers.extend(found);
+            }
+        }
+        plugin.mcp_servers = read_bundle_mcp_servers(servers, shape.format);
         if portable.is_some() {
             let disabled = overlay_disabled_servers(&bundle);
             plugin.mcp_servers.retain(|s| !disabled.contains(&s.name));
         }
-        plugin.hooks = read_bundle_hooks(&bundle, shape.format, portable);
+        plugin.hooks = read_bundle_hooks(&bundle, &manifest, shape.format, portable);
         let mut components: Vec<PathBuf> = shape
             .component_paths()
             .iter()
             .map(|c| join_rel(&bundle, c))
             .collect();
+        components.extend(
+            declared_components
+                .into_iter()
+                .filter(|path| *path != bundle),
+        );
         if shape.format == BundleFormat::Codex {
             components.extend(codex_hook_declarations(&bundle).0);
         }
@@ -1619,7 +1853,11 @@ mod tests {
             "---\ndescription: [unclosed\n---\nFix it.\n",
         )
         .unwrap();
-        let mut read = crate::adapters::claude::read_plugin_agents_in(&agents, "kit").unwrap();
+        let mut read = crate::adapters::claude::read_plugin_agents(
+            &crate::adapters::collect_rule_files(&agents, "md").unwrap(),
+            "kit",
+        )
+        .unwrap();
         read.sort_by(|a, b| a.name.cmp(&b.name));
         assert_eq!(read.len(), 2, "{read:?}");
         assert_eq!(read[0].name, "broken");
@@ -1744,6 +1982,7 @@ mod tests {
             event: event.to_string(),
             matcher: matcher.map(str::to_string),
             command: command.to_string(),
+            condition: None,
             timeout: Some(10),
         }
     }
@@ -1917,5 +2156,152 @@ mod tests {
             let names: HashSet<&str> = read[0].hooks.iter().map(|h| h.name.as_str()).collect();
             assert_eq!(names.len(), commands.len(), "{case}: distinct names");
         }
+    }
+
+    fn bundle_at(root: &Path, dir: &str, files: &[(&str, &str)]) {
+        let bundle = join_rel(root, dir);
+        write_all(
+            files
+                .iter()
+                .map(|(rel, content)| (join_rel(&bundle, rel), content.to_string()))
+                .collect(),
+        );
+    }
+
+    /// Components a Claude Code manifest places elsewhere: `skills` adds to
+    /// `skills/`, `commands` and `agents` replace the default folders, `hooks`
+    /// and `mcpServers` add to the default files.
+    #[test]
+    fn test_claude_manifest_components_are_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hook = |command: &str| {
+            format!(
+                r#"{{"hooks":{{"Stop":[{{"hooks":[{{"type":"command","command":"{command}"}}]}}]}}}}"#
+            )
+        };
+        bundle_at(
+            tmp.path(),
+            ".claude/skills/kit",
+            &[
+                (
+                    ".claude-plugin/plugin.json",
+                    r#"{"name":"kit","skills":["./more","./solo"],"commands":["./cmd/go.md"],
+                        "agents":["./people/ann.md"],"hooks":"./extra.json",
+                        "mcpServers":{"inline":{"command":"npx"}}}"#,
+                ),
+                ("skills/base/SKILL.md", "---\ndescription: B\n---\nBase.\n"),
+                ("more/extra/SKILL.md", "---\ndescription: E\n---\nExtra.\n"),
+                ("solo/SKILL.md", "---\ndescription: S\n---\nSolo.\n"),
+                ("cmd/go.md", "Go.\n"),
+                ("cmd/unlisted.md", "No.\n"),
+                ("commands/ignored.md", "No.\n"),
+                ("people/ann.md", "---\ndescription: A\n---\nAnn.\n"),
+                ("agents/ignored.md", "---\ndescription: I\n---\nNo.\n"),
+                ("hooks/hooks.json", &hook("./a.sh")),
+                ("extra.json", &hook("./b.sh")),
+                (".mcp.json", r#"{"mcpServers":{"file":{"command":"uvx"}}}"#),
+            ],
+        );
+        let read = read_plugins(tmp.path(), &CLAUDE_PLUGINS, &|_| None).unwrap();
+        let kit = &read[0];
+        let mut skills: Vec<&str> = kit.skills.iter().map(|s| s.name.as_str()).collect();
+        skills.sort_unstable();
+        assert_eq!(skills, ["base", "extra", "go", "solo"]);
+        let agents: Vec<&str> = kit.agents.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(agents, ["ann"]);
+        let mut commands: Vec<&str> = kit.hooks.iter().map(|h| h.command.as_str()).collect();
+        commands.sort_unstable();
+        assert_eq!(commands, ["./a.sh", "./b.sh"]);
+        let mut servers: Vec<&str> = kit.mcp_servers.iter().map(|s| s.name.as_str()).collect();
+        servers.sort_unstable();
+        assert_eq!(servers, ["file", "inline"]);
+        // Read as components, so not carried as loose files too.
+        for path in ["extra.json", "people/ann.md", "cmd/go.md", ".mcp.json"] {
+            assert!(!kit.files.contains_key(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn test_a_manifest_path_never_leaves_the_bundle() {
+        let bundle = Path::new("/p/kit");
+        for path in ["../x", "./a/../../x", "/etc", "https://a.example/x"] {
+            assert_eq!(declared_path(bundle, path), None, "{path}");
+        }
+        assert_eq!(declared_path(bundle, "./"), Some(bundle.to_path_buf()));
+        assert_eq!(declared_path(bundle, "a/b/"), Some(bundle.join("a/b")));
+    }
+
+    /// Codex passes over a root `plugin.json` that is not an Agent Plugins
+    /// manifest, and reads the servers of a legacy plugin from `.mcp.json`.
+    #[test]
+    fn test_codex_legacy_plugin_servers_are_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        bundle_at(
+            tmp.path(),
+            ".codex/plugins/kit",
+            &[
+                ("plugin.json", r#"{"name":"other-tool"}"#),
+                (".codex-plugin/plugin.json", r#"{"name":"kit"}"#),
+                (".mcp.json", r#"{"mcpServers":{"file":{"command":"uvx"}}}"#),
+            ],
+        );
+        let read = read_plugins(tmp.path(), &CODEX_PLUGINS, &|_| None).unwrap();
+        assert_eq!(read[0].name, "kit");
+        assert_eq!(read[0].mcp_servers.len(), 1);
+        assert_eq!(read[0].mcp_servers[0].name, "file");
+    }
+
+    #[test]
+    fn test_antigravity_manifest_takes_comments_and_skills() {
+        let tmp = tempfile::tempdir().unwrap();
+        bundle_at(
+            tmp.path(),
+            ".agents/plugins/kit",
+            &[
+                (
+                    "plugin.json",
+                    "{\n  // The kit.\n  \"name\": \"kit\",\n  \"skills\": [\"./more\"],\n}\n",
+                ),
+                ("more/extra/SKILL.md", "---\ndescription: E\n---\nExtra.\n"),
+            ],
+        );
+        let read = read_plugins(tmp.path(), &ANTIGRAVITY_PLUGINS, &|_| None).unwrap();
+        assert_eq!(read[0].skills.len(), 1, "{:?}", read[0]);
+        assert_eq!(read[0].skills[0].name, "extra");
+    }
+
+    #[test]
+    fn test_vibe_plugin_limits() {
+        let mut kit = plugin("kit");
+        kit.agents = vec![crate::config::NormalizedAgent {
+            name: "rev".to_string(),
+            description: "d".repeat(400),
+            content: "Review.".to_string(),
+            ..Default::default()
+        }];
+        kit.mcp_servers = vec![NormalizedMcpServer {
+            name: "local".to_string(),
+            transport: McpTransport::Stdio {
+                command: "/usr/local/bin/server".to_string(),
+                args: Vec::new(),
+            },
+            env: Default::default(),
+        }];
+        let tmp = tempfile::tempdir().unwrap();
+        let agents = vibe_plugin_agents(&kit);
+        assert_eq!(agents[0].description.chars().count(), 300);
+        let config = NormalizedConfig {
+            plugins: vec![kit],
+            ..Default::default()
+        };
+        let vibe = bundle_warnings(tmp.path(), &config, &VIBE_PLUGINS);
+        assert!(vibe.iter().any(|w| w.contains("is cut to 300")), "{vibe:?}");
+        let refused =
+            |warnings: &[String]| warnings.iter().any(|w| w.contains("does not load MCP"));
+        assert!(refused(&vibe), "{vibe:?}");
+        let codex = bundle_warnings(tmp.path(), &config, &CODEX_PLUGINS);
+        assert!(refused(&codex), "{codex:?}");
+        let claude = bundle_warnings(tmp.path(), &config, &CLAUDE_PLUGINS);
+        assert!(!refused(&claude), "{claude:?}");
     }
 }

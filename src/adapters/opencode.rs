@@ -49,7 +49,7 @@ fn config_path(project_root: &Path) -> PathBuf {
 
 /// The `agents` entries of the project config files.
 fn config_agents(project_root: &Path) -> Result<crate::skills::AgentLayers> {
-    let mut layers = crate::skills::AgentLayers::default();
+    let mut layers = crate::skills::AgentLayers::opencode();
     for name in CONFIG_FILES {
         if let Some(root) = crate::json_settings::load(&project_root.join(name))? {
             if let Some(agents) = root.get("agents") {
@@ -197,9 +197,10 @@ impl AiToolAdapter for OpenCodeAdapter {
         // deeper skill is one OpenCode does not load.
         let mut skills = Vec::new();
         for dir in ["skills", "skill"] {
-            for skill in crate::skills::read_skills_recursive(
+            for skill in crate::skills::read_skills_recursive_as(
                 &project_root.join(".opencode").join(dir),
                 OPENCODE_SKILL_DEPTH,
+                crate::skills::SkillReader::OpenCode,
             )? {
                 if !skills
                     .iter()
@@ -729,5 +730,31 @@ mod tests {
             warnings.iter().any(|w| w.contains("streamable HTTP only")),
             "{warnings:?}"
         );
+    }
+
+    #[test]
+    fn test_skill_id_is_the_folder_and_autoinvoke_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = |folder: &str, frontmatter: &str| {
+            let path = dir.path().join(".opencode/skills").join(folder);
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(
+                path.join("SKILL.md"),
+                format!("---\nname: Label\ndescription: D\n{frontmatter}---\nBody.\n"),
+            )
+            .unwrap();
+        };
+        skill("deploy", "metadata:\n  opencode/autoinvoke: \"false\"\n");
+        skill(
+            "lint",
+            "disable-model-invocation: true\nmetadata:\n  opencode/autoinvoke: \"true\"\n",
+        );
+        let mut skills = OpenCodeAdapter.read(dir.path()).unwrap().skills;
+        skills.sort_by(|a, b| a.name.cmp(&b.name));
+        let got: Vec<(&str, bool)> = skills
+            .iter()
+            .map(|s| (s.name.as_str(), s.manual_invocation))
+            .collect();
+        assert_eq!(got, [("deploy", true), ("lint", false)]);
     }
 }

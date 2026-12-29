@@ -279,6 +279,20 @@ impl AiToolAdapter for ZooCodeAdapter {
         if mcp_path.exists() {
             let mcp_content = crate::config::read_text(&mcp_path)?;
             mcp_servers = crate::mcp::ZOOCODE_SHAPE.read_file(&mcp_content)?;
+            // A `url` without a `type` matches the SSE entry of Zoo's schema
+            // first (`createServerTypeSchema`, `src/services/mcp/McpHub.ts`).
+            let root = crate::json_settings::parse_jsonc(&mcp_content)?;
+            for server in &mut mcp_servers {
+                let entry = root.get("mcpServers").and_then(|s| s.get(&server.name));
+                if let McpTransport::Http { url, headers } = &server.transport {
+                    if entry.is_some_and(|entry| entry.get("type").is_none()) {
+                        server.transport = McpTransport::Sse {
+                            url: url.clone(),
+                            headers: headers.clone(),
+                        };
+                    }
+                }
+            }
         }
 
         Ok(NormalizedConfig {
@@ -657,5 +671,20 @@ mod tests {
         std::fs::write(&path, r#"{"mcpServers":{"mine":{"command":"x"}}}"#).unwrap();
         let files = make_adapter().generate(dir.path(), &config).unwrap();
         assert!(files.iter().all(|(file, _)| *file != path));
+    }
+
+    #[test]
+    fn test_url_without_type_is_sse() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".roo")).unwrap();
+        std::fs::write(
+            dir.path().join(".roo/mcp.json"),
+            r#"{"mcpServers":{"bare":{"url":"https://a.example/mcp"},"http":{"type":"streamable-http","url":"https://b.example/mcp"}}}"#,
+        )
+        .unwrap();
+        for server in ZooCodeAdapter.read(dir.path()).unwrap().mcp_servers {
+            let is_sse = matches!(server.transport, McpTransport::Sse { .. });
+            assert_eq!(is_sse, server.name == "bare", "{server:?}");
+        }
     }
 }
