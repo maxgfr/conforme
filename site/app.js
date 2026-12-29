@@ -194,8 +194,12 @@ function draw() {
     line.setAttribute('d', d);
     return line;
   });
-  lines.replaceChildren(...paths);
+  // A line put back into the page would play its departure again: move none.
+  for (const line of $$('path', lines)) if (!paths.includes(line)) line.remove();
+  for (const line of paths) if (!line.isConnected) lines.append(line);
 }
+
+lines.addEventListener('animationend', (event) => event.target.classList.remove('departing'));
 
 /** Draw every line again from the source. */
 function depart() {
